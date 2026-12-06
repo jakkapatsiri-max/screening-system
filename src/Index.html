@@ -45,6 +45,7 @@
           <button class="icon-btn" id="paletteBtn" title="เลือกโทนสี"><span class="ms">palette</span></button>
           <div class="palette-pop" id="palettePop"></div>
         </div>
+        <button class="icon-btn" id="logoutBtn" title="ออกจากระบบ"><span class="ms">logout</span></button>
         <button class="icon-btn only-mobile" id="menuBtn"><span class="ms">menu</span></button>
       </div>
     </div>
@@ -68,6 +69,20 @@
     <a id="sheetLink" target="_blank"><span class="ms">table_view</span>เปิด Google Sheet ฐานข้อมูล</a>
   </footer>
 
+  <div id="login" class="login hidden">
+    <form class="login-card" id="lgForm" autocomplete="on">
+      <div class="login-art"><span><span class="ms">menu_book</span></span><span><span class="ms">psychology</span></span><span><span class="ms">diversity_1</span></span></div>
+      <div class="eyebrow"><i></i>ระบบคัดกรองบุคคลที่มีความบกพร่อง</div>
+      <h2>เข้าสู่ระบบ</h2>
+      <div class="muted" id="lgSchool">โรงเรียนองค์การอุตสาหกรรมป่าไม้ 2</div>
+      <div class="field" id="lgUrlField"><label>ลิงก์ API (Web App ของ Apps Script ที่ลงท้ายด้วย /exec)</label><input class="inp" id="lgUrl" placeholder="https://script.google.com/macros/s/.../exec"></div>
+      <div class="field"><label>ชื่อผู้ใช้ (บันทึกในประวัติการแก้ไข)</label><input class="inp" id="lgName" autocomplete="name" placeholder="เช่น ครูกานดา"></div>
+      <div class="field"><label>รหัสผ่านเข้าระบบ</label><input class="inp" id="lgPass" type="password" autocomplete="current-password" required></div>
+      <div class="login-msg" id="lgMsg"></div>
+      <button class="btn primary" id="lgBtn" type="submit" style="justify-content:center">เข้าสู่ระบบ</button>
+    </form>
+  </div>
+
   <div id="modal" class="modal hidden">
     <div class="modal-card">
       <div class="modal-head"><h3 id="modalTitle"></h3><button class="icon-btn" data-close><span class="ms">close</span></button></div>
@@ -79,6 +94,7 @@
   <div id="toasts"></div>
   <div id="pdfStage" aria-hidden="true"></div>
 
+  <!--PAGES_CONFIG-->
   <?!= include('FormDefs'); ?>
   <?!= include('TplPdf'); ?>
   <?!= include('Docs'); ?>

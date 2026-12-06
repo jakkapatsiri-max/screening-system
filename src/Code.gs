@@ -48,7 +48,8 @@ var DEFAULT_SETTINGS = {
   pdfFolderId: '',
   certFolderId: '',
   checkMark: '✓',
-  pdfInk: 'black'
+  pdfInk: 'black',
+  loginPassword: ''
 };
 
 /* ================= Web App ================= */
@@ -99,7 +100,52 @@ function getSS_() {
 
 function setupSheets() {
   ensureSetup_(true);
-  try { SpreadsheetApp.getUi().alert('ตั้งค่าชีตเรียบร้อย'); } catch (e) { }
+  var s = getSettings_();
+  var msg = 'ตั้งค่าชีตเรียบร้อย\n\nรหัสผ่านเข้าระบบ: ' + s.loginPassword +
+    '\n(ดู/เปลี่ยนได้ในชีต Settings แถว loginPassword หรือเมนูตั้งค่าในเว็บ)' +
+    '\n\nURL สำหรับ GitHub Pages = ลิงก์ Web App ที่ลงท้ายด้วย /exec';
+  Logger.log(msg);
+  try { SpreadsheetApp.getUi().alert(msg); } catch (e) { }
+}
+
+/* ================= ระบบล็อกอิน (ใช้ทั้งหน้าเว็บบน Apps Script และ GitHub Pages) ================= */
+var CURRENT_USER = '';
+var TOKEN_TTL = 21600; // 6 ชั่วโมง (สูงสุดของ CacheService)
+
+function login_(p) {
+  var s = getSettings_();
+  var pass = String(s.loginPassword || '');
+  if (!pass || String(p.password || '') !== pass) {
+    Utilities.sleep(1200);
+    throw new Error('รหัสผ่านไม่ถูกต้อง');
+  }
+  var name = String(p.name || '').trim().slice(0, 60) || 'ผู้ใช้';
+  var token = Utilities.getUuid() + Utilities.getUuid().slice(0, 8);
+  CacheService.getScriptCache().put('tok_' + token, name, TOKEN_TTL);
+  log_('login', name);
+  return { token: token, name: name };
+}
+
+function checkToken_(token) {
+  if (!token) return null;
+  var cache = CacheService.getScriptCache();
+  var name = cache.get('tok_' + token);
+  if (name) cache.put('tok_' + token, name, TOKEN_TTL); // ต่ออายุเมื่อมีการใช้งาน
+  return name;
+}
+
+/* เรียกจาก GitHub Pages: POST {action, payload, token} (Content-Type: text/plain) */
+function doPost(e) {
+  var body = {};
+  try { body = JSON.parse(e.postData.contents); } catch (err) { }
+  var out = api(body.action, body.payload, body.token);
+  return ContentService.createTextOutput(out).setMimeType(ContentService.MimeType.JSON);
+}
+
+function publicSettings_(s) {
+  var c = {};
+  Object.keys(s).forEach(function (k) { if (k !== 'loginPassword') c[k] = s[k]; });
+  return c;
 }
 
 function ensureSetup_(force) {
@@ -141,6 +187,9 @@ function ensureSetup_(force) {
   if (add.length) {
     var sh2 = ss.getSheetByName('Settings');
     sh2.getRange(sh2.getLastRow() + 1, 1, add.length, 2).setValues(add);
+  }
+  if (!getSettings_().loginPassword) {
+    saveSettings_({ loginPassword: String(Math.floor(100000 + Math.random() * 900000)) });
   }
   cache.put('setup_ok_v4', '1', 21600);
 }
@@ -261,6 +310,7 @@ function nowStr_() {
 }
 
 function userEmail_() {
+  if (CURRENT_USER) return CURRENT_USER;
   try { return Session.getActiveUser().getEmail() || ''; } catch (e) { return ''; }
 }
 
@@ -308,10 +358,19 @@ function saveSettings_(obj) {
 }
 
 /* ================= API (เรียกจากหน้าเว็บ) ================= */
-function api(action, payload) {
+function api(action, payload, token) {
   try {
     ensureSetup_();
     payload = payload || {};
+    if (action === 'login') return JSON.stringify({ ok: true, data: login_(payload) });
+    if (action === 'publicInfo') {
+      var ps = getSettings_();
+      return JSON.stringify({ ok: true, data: { schoolName: ps.schoolName, themeColor: ps.themeColor, themeMode: ps.themeMode } });
+    }
+    var user = checkToken_(token);
+    if (!user) return JSON.stringify({ ok: false, error: 'AUTH_REQUIRED' });
+    CURRENT_USER = user;
+    if (action === 'logout') { CacheService.getScriptCache().remove('tok_' + token); return JSON.stringify({ ok: true, data: true }); }
     var fn = API_[action];
     if (!fn) throw new Error('ไม่รู้จักคำสั่ง: ' + action);
     var res = fn(payload);
@@ -327,7 +386,7 @@ var API_ = {
     var s = getSettings_();
     var year = p.year || s.currentYear;
     return {
-      settings: s,
+      settings: publicSettings_(s),
       year: year,
       years: listYears_(s),
       students: readTable_('Students', function (o) { return o.year === year; }).map(clean_),
@@ -341,10 +400,17 @@ var API_ = {
 
   saveSettings: function (p) {
     return withLock_(function () {
-      var s = saveSettings_(p.settings || {});
+      var input = p.settings || {};
+      var np = String(input.newPassword || '').trim();
+      delete input.newPassword; delete input.loginPassword;
+      if (np) {
+        if (np.length < 4) throw new Error('รหัสผ่านต้องมีอย่างน้อย 4 ตัวอักษร');
+        input.loginPassword = np;
+      }
+      var s = saveSettings_(input);
       CacheService.getScriptCache().remove('assets_v1');
-      log_('saveSettings', Object.keys(p.settings || {}).join(','));
-      return s;
+      log_('saveSettings', Object.keys(input).filter(function (k) { return k !== 'loginPassword'; }).join(',') + (np ? ',password' : ''));
+      return publicSettings_(s);
     });
   },
 

@@ -266,6 +266,20 @@ input[type=radio],input[type=checkbox]{accent-color:var(--p);width:17px;height:1
 .preview-wrap .rp-page{margin:0 auto 14px;box-shadow:0 4px 16px rgba(0,0,0,.4)}
 .preview-wrap .pv-page{display:block;width:100%;max-width:794px;height:auto;margin:0 auto 14px;box-shadow:0 4px 16px rgba(0,0,0,.45);background:#fff}
 
+/* ---------------- Login ---------------- */
+.login{position:fixed;inset:0;z-index:150;background:var(--bg);display:grid;place-items:center;padding:20px;overflow:auto}
+.login.hidden{display:none}
+.login-card{width:min(440px,100%);background:var(--card);border:1px solid var(--line);border-radius:32px;padding:34px 32px;display:flex;flex-direction:column;gap:14px;box-shadow:var(--shadow-lg)}
+.login-card h2{margin:4px 0 0;font-size:34px;letter-spacing:-.025em;line-height:1.1}
+.login-card .eyebrow{align-self:flex-start}
+.login-msg{color:var(--bad);font-size:14px;min-height:20px}
+.login-art{display:flex;gap:10px;margin-bottom:4px}
+.login-art>span{width:54px;height:54px;border-radius:18px;display:grid;place-items:center}
+.login-art>span .ms{font-size:28px}
+.login-art>span:nth-child(1){background:var(--lilac);color:var(--lilac-i);transform:rotate(-6deg)}
+.login-art>span:nth-child(2){background:var(--mint);color:var(--mint-i);border-radius:50%}
+.login-art>span:nth-child(3){background:var(--peach);color:var(--peach-i);transform:rotate(7deg)}
+
 /* ---------------- Busy / toast ---------------- */
 .busy{position:fixed;inset:0;background:rgba(31,28,25,.3);z-index:200;display:grid;place-items:center}
 .busy.hidden{display:none}

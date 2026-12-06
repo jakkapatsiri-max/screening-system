@@ -112,11 +112,26 @@ function printPages(pagesHtml, landscape, title) {
 }
 
 let TPL_CACHE = null;
+function parseTemplatesText(raw) {
+  const out = {}; let key = null, buf = [];
+  raw.split(/\r?\n/).forEach(line => {
+    const m = line.match(/^##(\w+)/);
+    if (m) { if (key) out[key] = buf.join(''); key = m[1]; buf = []; }
+    else if (key) buf.push(line.replace(/[^A-Za-z0-9+=\u002F]/g, ''));
+  });
+  if (key) out[key] = buf.join('');
+  return out;
+}
 function b64ToBytes(b64) { const bin = atob(b64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
 function bytesToB64(bytes) { let s = ''; const ch = 0x8000; for (let i = 0; i < bytes.length; i += ch) s += String.fromCharCode.apply(null, bytes.subarray(i, i + ch)); return btoa(s); }
 async function loadTemplates() {
   if (TPL_CACHE) return TPL_CACHE;
-  const d = await api('getTemplates');
+  let d;
+  const C = window.APP_CONFIG || {};
+  if (C.templatesUrl) {
+    try { d = parseTemplatesText(await (await fetch(C.templatesUrl)).text()); } catch (e) { d = null; }
+  }
+  if (!d || !d.FONT) d = await api('getTemplates');
   const t = { templates: {}, font: null };
   Object.keys(d).forEach(k => { if (k === 'FONT') t.font = b64ToBytes(d[k]); else t.templates[k] = b64ToBytes(d[k]); });
   if (!t.font || !t.templates.LD_P) throw new Error('ไม่พบไฟล์ต้นฉบับใน Templates.html');

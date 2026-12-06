@@ -9,8 +9,18 @@
 
 ตัวอย่าง PDF ที่ระบบสร้าง: [docs/sample-forms.pdf](docs/sample-forms.pdf)
 
+## การทำงาน
+```
+ผู้ใช้ ──► หน้าเว็บ (GitHub Pages หรือ Apps Script) ──► Apps Script API ──► Google Sheets / Drive
+```
+- **หน้าเว็บ** เปิดได้ 2 ทาง: ผ่าน **GitHub Pages** (`https://<บัญชี>.github.io/screening-system/`) หรือผ่านลิงก์ Web App ของ Apps Script โดยตรง
+- **ข้อมูล** เก็บใน Google Sheet ของโรงเรียนเสมอ — GitHub เก็บแค่โค้ดหน้าเว็บ ไม่มีข้อมูลนักเรียน
+- ต้อง **เข้าสู่ระบบด้วยรหัสผ่าน** ทุกครั้ง (อายุการเข้าใช้ 6 ชั่วโมงนับจากการใช้งานล่าสุด)
+
 ## โครงสร้างโปรเจกต์
 ```
+pages/config.js     ตั้งค่าลิงก์ API สำหรับ GitHub Pages
+tools/build_pages.py  สร้างหน้าเว็บ GitHub Pages จาก src/
 src/
   appsscript.json   ตั้งค่าโปรเจกต์ (เขตเวลา, Web App)
   Code.gs           ฝั่งเซิร์ฟเวอร์ + ฐานข้อมูล Google Sheets
@@ -21,6 +31,7 @@ src/
   Templates.html    PDF ต้นฉบับ 4 แบบ + ฟอนต์ TH SarabunPSK (base64 ห้ามแก้)
   Docs.html         รายงาน / ดูตัวอย่าง / พิมพ์ / ดาวน์โหลด PDF
   App.html          หน้าจอและเมนูทั้งหมด
+.github/workflows/pages.yml    สร้าง/เผยแพร่ GitHub Pages อัตโนมัติ
 .github/workflows/deploy.yml   ส่งโค้ดขึ้น Apps Script อัตโนมัติ (เปิดใช้เมื่อพร้อม)
 ```
 
@@ -30,7 +41,20 @@ src/
 3. กด **+ > HTML** สร้างไฟล์ `Index`, `Styles`, `FormDefs`, `TplPdf`, `Templates`, `Docs`, `App` (ไม่ต้องใส่ .html) แล้ววางโค้ดแต่ละไฟล์
 4. ตั้งค่าโปรเจกต์ (รูปเฟือง) → เขตเวลา **(GMT+07:00) Bangkok**
 5. เลือกฟังก์ชัน `setupSheets` → **เรียกใช้** → อนุญาตสิทธิ์
-6. **Deploy > New deployment > Web app** — Execute as: *Me*, Who has access: *ทุกคนในองค์กร* หรือ *Anyone with Google account*
+   → หน้าต่างจะแสดง **รหัสผ่านเข้าระบบ** (ดู/แก้ได้ในชีต `Settings` แถว `loginPassword`)
+6. **Deploy > New deployment > Web app** — Execute as: **Me (ฉัน)**, Who has access: **Anyone (ทุกคน)**
+   (ต้องเป็น “ทุกคน” เพื่อให้หน้าเว็บบน GitHub Pages เรียก API ได้ — ข้อมูลยังปลอดภัยเพราะทุกคำสั่งต้องเข้าสู่ระบบด้วยรหัสผ่าน)
+7. คัดลอกลิงก์ Web App (ลงท้ายด้วย `/exec`) เก็บไว้
+
+## เปิดใช้งานผ่าน GitHub Pages
+1. ทำขั้นตอน “ติดตั้ง” ด้านบนให้เสร็จ และได้ลิงก์ Web App `/exec`
+2. GitHub repo > **Settings > Pages** > Build and deployment > Source: **GitHub Actions**
+3. แก้ไฟล์ [`pages/config.js`](pages/config.js) ใส่ลิงก์ Web App ใน `apiUrl` แล้ว Commit (หรือเว้นว่างไว้ แล้วกรอกลิงก์ในหน้าเข้าสู่ระบบครั้งแรก)
+4. ไปที่แท็บ **Actions** > “Deploy GitHub Pages” รอจนขึ้นเครื่องหมายถูกสีเขียว (ถ้าเคยล้มเหลวเพราะยังไม่เปิด Pages ให้กด **Re-run all jobs**)
+5. เปิด `https://<ชื่อบัญชี>.github.io/screening-system/` → กรอกชื่อผู้ใช้และรหัสผ่าน
+
+> GitHub Pages ของ repo แบบ **Private** ต้องใช้บัญชี GitHub Pro/Team — บัญชีฟรีต้องตั้ง repo เป็น Public (โค้ดเห็นได้ แต่ข้อมูลอยู่ใน Google Sheet ที่ต้องใช้รหัสผ่าน)
+> ทุกครั้งที่แก้ไฟล์ใน `src/` บน GitHub หน้าเว็บ Pages จะอัปเดตเอง แต่ฝั่ง Apps Script (API) ต้องวางโค้ดใหม่และ Deploy เวอร์ชันใหม่ (หรือใช้ clasp อัตโนมัติด้านล่าง)
 
 ## ติดตั้ง — วิธีที่ 2: ใช้ clasp (ส่งจากเครื่อง / GitHub)
 ```bash

@@ -50,14 +50,68 @@ function readThDate(w) {
 }
 function normDates(o, keys) { keys.forEach(k => { if (o[k]) o[k] = toISO(o[k]) || o[k]; }); return o; }
 
-function api(action, payload) {
+const CFG = window.APP_CONFIG || {};
+const IS_GAS = !!(window.google && google.script && google.script.run);
+const store = { get: k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }, set: (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) { } } };
+function apiUrl() { return store.get('scr_api') || CFG.apiUrl || ''; }
+function rawCall(action, payload) {
+  const token = store.get('scr_token');
   return new Promise((resolve, reject) => {
-    const done = s => { let r; try { r = typeof s === 'string' ? JSON.parse(s) : s; } catch (e) { return reject(e); } r.ok ? resolve(r.data) : reject(new Error(r.error)); };
-    if (window.google && google.script && google.script.run) {
-      google.script.run.withSuccessHandler(done).withFailureHandler(e => reject(e)).api(action, payload || {});
-    } else if (window.MOCK_API) { window.MOCK_API(action, payload || {}).then(done, reject); }
-    else reject(new Error('ไม่ได้เชื่อมต่อ Google Apps Script'));
+    const done = s => { let r; try { r = typeof s === 'string' ? JSON.parse(s) : s; } catch (e) { return reject(new Error('ข้อมูลจากเซิร์ฟเวอร์ไม่ถูกต้อง')); } r.ok ? resolve(r.data) : reject(new Error(r.error)); };
+    if (IS_GAS) { google.script.run.withSuccessHandler(done).withFailureHandler(e => reject(e)).api(action, payload || {}, token); return; }
+    if (window.MOCK_API) { window.MOCK_API(action, payload || {}, token).then(done, reject); return; }
+    const url = apiUrl();
+    if (!url) return reject(new Error('AUTH_REQUIRED'));
+    fetch(url, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action, payload: payload || {}, token }) })
+      .then(r => { if (!r.ok) throw new Error('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ (HTTP ' + r.status + ')'); return r.text(); })
+      .then(done)
+      .catch(e => reject(e && e.message === 'Failed to fetch' ? new Error('เชื่อมต่อ API ไม่ได้ — ตรวจลิงก์ Web App และการตั้งค่า “ผู้มีสิทธิ์เข้าถึง: ทุกคน”') : e));
   });
+}
+let LOGIN_WAIT = null;
+async function api(action, payload) {
+  try { return await rawCall(action, payload); }
+  catch (e) {
+    if (String(e && e.message) !== 'AUTH_REQUIRED') throw e;
+    busy(false);
+    await showLogin();
+    return rawCall(action, payload);
+  }
+}
+function showLogin(msg) {
+  if (LOGIN_WAIT) return LOGIN_WAIT;
+  LOGIN_WAIT = new Promise(resolve => {
+    const ov = $('#login'); ov.classList.remove('hidden');
+    const needUrl = !IS_GAS && !window.MOCK_API && !CFG.apiUrl;
+    $('#lgUrlField').style.display = needUrl ? '' : 'none';
+    $('#lgUrl').value = apiUrl();
+    $('#lgName').value = store.get('scr_name');
+    $('#lgMsg').textContent = msg || '';
+    if (needUrl && !apiUrl()) $('#lgUrl').focus(); else $('#lgPass').focus();
+    if (!needUrl || apiUrl()) rawCall('publicInfo').then(i => { $('#lgSchool').textContent = i.schoolName; if (i.themeColor) applyTheme(i.themeColor, i.themeMode); }).catch(() => { });
+    $('#lgForm').onsubmit = async ev => {
+      ev.preventDefault();
+      const btn = $('#lgBtn'); btn.disabled = true; $('#lgMsg').textContent = '';
+      try {
+        if (needUrl) {
+          const u = $('#lgUrl').value.trim();
+          if (!/^https:\u002F\u002Fscript\.google\.com\u002F.+\u002Fexec$/.test(u)) throw new Error('ลิงก์ API ต้องเป็นลิงก์ Web App ของ Apps Script ที่ลงท้ายด้วย exec');
+          store.set('scr_api', u);
+        }
+        const r = await rawCall('login', { password: $('#lgPass').value, name: $('#lgName').value.trim() });
+        store.set('scr_token', r.token); store.set('scr_name', r.name);
+        $('#lgPass').value = ''; ov.classList.add('hidden'); LOGIN_WAIT = null; resolve(r);
+      } catch (e) { $('#lgMsg').textContent = e.message || String(e); }
+      btn.disabled = false;
+    };
+  });
+  return LOGIN_WAIT;
+}
+async function logout() {
+  if (!(await confirmDlg('ออกจากระบบใช่หรือไม่?', 'ออกจากระบบ'))) return;
+  try { await rawCall('logout'); } catch (e) { }
+  store.set('scr_token', '');
+  location.reload();
 }
 
 function toast(msg, type) {
@@ -174,6 +228,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.addEventListener('click', e => { if (!e.target.closest('.palette-wrap')) $('#palettePop').classList.remove('open'); });
   $('#modal').addEventListener('click', e => { if (e.target.id === 'modal' || e.target.closest('[data-close]')) closeModal(); });
   $('#yearSel').onchange = async e => { busy(true, 'กำลังโหลดปีการศึกษา ' + e.target.value); try { await load(e.target.value); busy(false); go(S.view === 'form' ? 'screen' : S.view); } catch (er) { fail(er); } };
+  $('#logoutBtn').onclick = logout;
   try { await load(); go('dashboard'); } catch (e) { $('#view').innerHTML = `<div class="card empty"><span class="ms">error</span>${esc(e.message || e)}</div>`; }
 });
 
@@ -1092,6 +1147,8 @@ function vSettings() {
       <div class="form-grid">${inp('directorName', 'ชื่อผู้อำนวยการ', 'span2')}${inp('directorPosition', 'ตำแหน่ง', 'span2')}${inp('coordinatorName', 'ผู้รับผิดชอบ/ผู้รายงาน', 'span2')}${inp('coordinatorPosition', 'ตำแหน่ง', 'span2')}</div></div>
     <div class="card"><div class="card-h"><span class="ms">folder</span><h3>ไฟล์และฐานข้อมูล</h3></div>
       <div class="form-grid">${inp('pdfFolderId', 'Folder ID เก็บไฟล์ PDF (เว้นว่าง = สร้างอัตโนมัติ)', 'span2')}${inp('certFolderId', 'Folder ID เก็บเกียรติบัตรผู้คัดกรอง', 'span2')}</div>
+      <div class="form-grid mt" style="grid-template-columns:1fr 1fr"><div class="field"><label>เปลี่ยนรหัสผ่านเข้าระบบ (เว้นว่าง = ไม่เปลี่ยน)</label><input class="inp" type="password" data-set="newPassword" autocomplete="new-password"></div>
+        <div class="field"><label>ผู้ใช้ปัจจุบัน</label><div class="row" style="padding-top:8px"><span class="badge b-p">${esc(store.get('scr_name') || '-')}</span><button class="btn sm" onclick="logout()"><span class="ms">logout</span>ออกจากระบบ</button></div></div></div>
       <div class="row mt"><a class="btn sm" href="${esc(S.sheetUrl)}" target="_blank"><span class="ms">table_view</span>เปิด Google Sheet ฐานข้อมูล</a>${s.pdfFolderId ? `<a class="btn sm" href="https:\/\/drive.google.com/drive/folders/${esc(s.pdfFolderId)}" target="_blank"><span class="ms">folder_open</span>โฟลเดอร์ PDF</a>` : ''}${s.certFolderId ? `<a class="btn sm" href="https:\/\/drive.google.com/drive/folders/${esc(s.certFolderId)}" target="_blank"><span class="ms">folder_open</span>โฟลเดอร์เกียรติบัตร</a>` : ''}</div></div>
   </div>
   <div class="row mt" style="justify-content:flex-end"><button class="btn primary" id="saveSet"><span class="ms">save</span>บันทึกการตั้งค่า</button></div>
