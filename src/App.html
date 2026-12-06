@@ -1,0 +1,1159 @@
+<script>
+
+const S = {
+  settings: {}, year: '', years: [], students: [], screenings: [], screeners: [],
+  assets: null, view: 'dashboard', params: {}, charts: [], edit: null, sheetUrl: '',
+  f: { level: '', room: '', q: '', hq: '', hlevel: '', hform: '', hres: '', hstatus: '', hpage: 1, hsel: {},
+       slevel: '', sroom: '', sq: '', rlevel: '', rform: '' }
+};
+const PRESETS = ['#1f1c19', '#5b45d6', '#7c3aed', '#2563eb', '#0369a1', '#0e7490', '#0f766e', '#1d7a4c', '#4d7c0f', '#a16207', '#c2410c', '#dc2626', '#be123c', '#db2777', '#9333ea', '#475569', '#854d0e', '#3f3f46'];
+const VIEWS = {
+  dashboard: ['แดชบอร์ด', 'ภาพรวมผลการคัดกรอง'],
+  screen: ['บันทึกการคัดกรอง', 'เลือกระดับชั้นและนักเรียนเพื่อกรอกแบบคัดกรอง'],
+  form: ['แบบคัดกรอง', 'กรอกข้อมูลตามแบบคัดกรองต้นฉบับ'],
+  history: ['รายการย้อนหลัง', 'ดู แก้ไข และส่งออกข้อมูลการคัดกรองที่บันทึกไว้'],
+  report: ['รายงาน', 'สรุปผลการคัดกรองและส่งออก PDF / Excel'],
+  students: ['ข้อมูลนักเรียน', 'นำเข้าและจัดการรายชื่อนักเรียน'],
+  screeners: ['ผู้คัดกรอง & เกียรติบัตร', 'รายชื่อผู้คัดกรองและออกเกียรติบัตร'],
+  settings: ['ตั้งค่าระบบ', 'ข้อมูลโรงเรียน ธีมสี เกียรติบัตร และการขึ้นปีการศึกษาใหม่']
+};
+
+const $ = (s, el) => (el || document).querySelector(s);
+const $$ = (s, el) => [...(el || document).querySelectorAll(s)];
+const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const levels = () => String(S.settings.levels || '').split(',').map(x => x.trim()).filter(Boolean);
+const rooms = () => String(S.settings.rooms || '').split(',').map(x => x.trim()).filter(Boolean);
+const initials = r => (r.firstName || r.name || '?').replace(/^(นาย|นางสาว|นาง|ด\.ช\.|ด\.ญ\.)/, '').trim().charAt(0) || '?';
+const clsText = r => r.level ? `${r.level}${r.room ? '/' + r.room : ''}` : '-';
+const fmtTS = s => s ? thaiDate(String(s).slice(0, 10), true) + ' ' + String(s).slice(11, 16) : '';
+
+function thDatePicker(key, iso, kind) {
+  const d = parseISO(iso), nowBE = new Date().getFullYear() + 543;
+  const ys = []; const from = kind === 'birth' ? nowBE - 45 : nowBE - 6, to = kind === 'birth' ? nowBE : nowBE + 1;
+  for (let y = to; y >= from; y--) ys.push(y);
+  const cy = d ? d.getFullYear() + 543 : '';
+  if (cy && ys.indexOf(cy) < 0) ys.push(cy);
+  const opt = (v, t, sel) => `<option value="${v}" ${sel ? 'selected' : ''}>${t}</option>`;
+  let dd = opt('', 'วัน'), mm = opt('', 'เดือน'), yy = opt('', 'ปี พ.ศ.');
+  for (let i = 1; i <= 31; i++) dd += opt(i, i, d && d.getDate() === i);
+  TH_MONTHS.forEach((m, i) => mm += opt(i + 1, m, d && d.getMonth() === i));
+  ys.forEach(y => yy += opt(y, y, y === cy));
+  return `<div class="thdate" data-date="${key}"><select class="inp" data-p="d">${dd}</select><select class="inp" data-p="m">${mm}</select><select class="inp" data-p="y">${yy}</select></div>`;
+}
+function readThDate(w) {
+  const g = p => +($(`[data-p=${p}]`, w).value || 0);
+  let d = g('d'), m = g('m'), y = g('y');
+  if (!d || !m || !y) return '';
+  y -= 543;
+  const last = new Date(y, m, 0).getDate(); if (d > last) { d = last; $('[data-p=d]', w).value = d; }
+  return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+function normDates(o, keys) { keys.forEach(k => { if (o[k]) o[k] = toISO(o[k]) || o[k]; }); return o; }
+
+function api(action, payload) {
+  return new Promise((resolve, reject) => {
+    const done = s => { let r; try { r = typeof s === 'string' ? JSON.parse(s) : s; } catch (e) { return reject(e); } r.ok ? resolve(r.data) : reject(new Error(r.error)); };
+    if (window.google && google.script && google.script.run) {
+      google.script.run.withSuccessHandler(done).withFailureHandler(e => reject(e)).api(action, payload || {});
+    } else if (window.MOCK_API) { window.MOCK_API(action, payload || {}).then(done, reject); }
+    else reject(new Error('ไม่ได้เชื่อมต่อ Google Apps Script'));
+  });
+}
+
+function toast(msg, type) {
+  const el = document.createElement('div');
+  el.className = 'toast ' + (type || 'ok');
+  el.innerHTML = `<span class="ms">${type === 'err' ? 'error' : 'check_circle'}</span><span>${esc(msg)}</span>`;
+  $('#toasts').appendChild(el);
+  setTimeout(() => el.remove(), type === 'err' ? 6000 : 3200);
+}
+function busy(on, text, pct) {
+  $('#busy').classList.toggle('hidden', !on);
+  if (text) $('#busyText').textContent = text;
+  $('#busyBar').style.width = (pct || 0) + '%';
+  $('#busyBar').parentElement.style.display = pct == null ? 'none' : '';
+}
+function fail(e) { busy(false); console.error(e); toast(e && e.message ? e.message : String(e), 'err'); }
+
+function openModal(o) {
+  $('#modalTitle').textContent = o.title || '';
+  $('#modalBody').innerHTML = o.body || '';
+  $('#modalFoot').innerHTML = o.foot || '';
+  $('.modal-card').classList.toggle('wide', !!o.wide);
+  $('#modal').classList.remove('hidden');
+  if (o.onMount) o.onMount($('#modal'));
+}
+function closeModal() { $('#modal').classList.add('hidden'); $('#modalBody').innerHTML = ''; }
+function confirmDlg(msg, okText, danger) {
+  return new Promise(res => {
+    openModal({ title: 'ยืนยัน', body: `<div style="font-size:15px;line-height:1.7">${msg}</div>`,
+      foot: `<button class="btn" data-c="0">ยกเลิก</button><button class="btn primary" data-c="1" style="${danger ? 'background:var(--bad);border-color:var(--bad)' : ''}">${okText || 'ตกลง'}</button>` });
+    $$('#modalFoot [data-c]').forEach(b => b.onclick = () => { closeModal(); res(b.dataset.c === '1'); });
+  });
+}
+
+function lum(hex) { const m = String(hex || '').match(/^#?([0-9a-f]{6})$/i); if (!m) return .5; const n = parseInt(m[1], 16); const c = [n >> 16, (n >> 8) & 255, n & 255].map(v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }); return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]; }
+function applyTheme(color, mode) {
+  const root = document.documentElement.style;
+  if (color) {
+    const L = lum(color);
+
+    const eff = mode === 'dark' && L < 0.06 ? '#f3eee7' : color;
+    root.setProperty('--p', eff);
+    root.setProperty('--on-p', lum(eff) > 0.45 ? '#1f1c19' : '#ffffff');
+  }
+  document.documentElement.dataset.theme = mode === 'dark' ? 'dark' : 'light';
+  $('#themeBtn .ms').textContent = mode === 'dark' ? 'light_mode' : 'dark_mode';
+  try { localStorage.setItem('scr_theme', JSON.stringify({ color, mode })); } catch (e) { }
+}
+let themeSaveT;
+function setTheme(color, mode, persist) {
+  S.settings.themeColor = color || S.settings.themeColor;
+  S.settings.themeMode = mode || S.settings.themeMode;
+  applyTheme(S.settings.themeColor, S.settings.themeMode);
+  renderPalette();
+  if (S.view === 'dashboard') renderView();
+  if (persist !== false) {
+    clearTimeout(themeSaveT);
+    themeSaveT = setTimeout(() => api('saveSettings', { settings: { themeColor: S.settings.themeColor, themeMode: S.settings.themeMode } }).catch(() => { }), 700);
+  }
+}
+function renderPalette() {
+  const cur = (S.settings.themeColor || '').toLowerCase();
+  $('#palettePop').innerHTML = `<div class="small muted" style="font-weight:600">เลือกโทนสีของระบบ</div>
+    <div class="swatches">${PRESETS.map(c => `<div class="swatch ${c === cur ? 'on' : ''}" data-color="${c}" style="background:${c}"></div>`).join('')}</div>
+    <div class="row"><label class="small muted">กำหนดเอง</label><input type="color" id="customColor" value="${cur || '#4f46e5'}" style="width:48px;height:32px;border:0;background:none;cursor:pointer"><span class="spacer"></span>
+    <button class="btn sm" id="modeToggle"><span class="ms">${S.settings.themeMode === 'dark' ? 'light_mode' : 'dark_mode'}</span>${S.settings.themeMode === 'dark' ? 'สว่าง' : 'มืด'}</button></div>`;
+  $$('#palettePop .swatch').forEach(s => s.onclick = () => setTheme(s.dataset.color));
+  $('#customColor').onchange = e => setTheme(e.target.value);
+  $('#modeToggle').onclick = () => setTheme(null, S.settings.themeMode === 'dark' ? 'light' : 'dark');
+}
+
+async function load(year) {
+  const d = await api('bootstrap', { year });
+  S.settings = d.settings; S.year = d.year; S.years = d.years;
+  S.students = d.students.map(x => normDates(x, ['birthDate'])); S.screenings = d.screenings.map(x => normDates(x, ['birthDate', 'evalDate'])); S.screeners = d.screeners; S.certificates = d.certificates || []; S.sheetUrl = d.sheetUrl;
+  applyTheme(S.settings.themeColor, S.settings.themeMode);
+  renderPalette();
+  $('#brandSchool').textContent = S.settings.schoolName;
+  $('#sheetLink').href = S.sheetUrl;
+  $('#yearSel').innerHTML = S.years.map(y => `<option ${y === S.year ? 'selected' : ''}>${y}</option>`).join('');
+  loadAssets();
+}
+async function loadAssets(force) {
+  if (S.assets && !force) return S.assets;
+  try { S.assets = await api('getAssets'); } catch (e) { S.assets = {}; }
+  $('#brandLogo').innerHTML = S.assets.logo ? `<img src="${S.assets.logo}">` : '<span class="ms">diversity_3</span>';
+  return S.assets;
+}
+
+function go(view, params) {
+  S.view = view; S.params = params || {};
+  $$('#nav a').forEach(a => a.classList.toggle('active', a.dataset.view === (view === 'form' ? 'screen' : view)));
+  document.body.classList.remove('nav-open');
+  renderView();
+  window.scrollTo(0, 0);
+}
+function renderView() {
+  S.charts.forEach(c => c.destroy()); S.charts = [];
+  const [t, sub] = VIEWS[S.view];
+  $('#pageTitle').textContent = t; $('#pageSub').textContent = sub;
+  $('#eyebrow').textContent = 'ปีการศึกษา ' + S.year; $('#pageActions').innerHTML = '';
+  $('#footSchool').textContent = S.settings.schoolName || '';
+  const fn = { dashboard: vDashboard, screen: vScreen, form: vForm, history: vHistory, report: vReport, students: vStudents, screeners: vScreeners, settings: vSettings }[S.view];
+  fn();
+}
+
+document.addEventListener('DOMContentLoaded', async () => {
+  try { const t = JSON.parse(localStorage.getItem('scr_theme') || 'null'); if (t) applyTheme(t.color, t.mode); } catch (e) { }
+  $$('#nav a').forEach(a => a.onclick = () => go(a.dataset.view));
+  $('#menuBtn').onclick = () => document.body.classList.toggle('nav-open');
+  $('#backdrop').onclick = () => document.body.classList.remove('nav-open');
+  $('#themeBtn').onclick = () => setTheme(null, S.settings.themeMode === 'dark' ? 'light' : 'dark');
+  $('#paletteBtn').onclick = e => { e.stopPropagation(); $('#palettePop').classList.toggle('open'); };
+  document.addEventListener('click', e => { if (!e.target.closest('.palette-wrap')) $('#palettePop').classList.remove('open'); });
+  $('#modal').addEventListener('click', e => { if (e.target.id === 'modal' || e.target.closest('[data-close]')) closeModal(); });
+  $('#yearSel').onchange = async e => { busy(true, 'กำลังโหลดปีการศึกษา ' + e.target.value); try { await load(e.target.value); busy(false); go(S.view === 'form' ? 'screen' : S.view); } catch (er) { fail(er); } };
+  try { await load(); go('dashboard'); } catch (e) { $('#view').innerHTML = `<div class="card empty"><span class="ms">error</span>${esc(e.message || e)}</div>`; }
+});
+
+function stuKey(r) { return r.studentCode ? 'C:' + r.studentCode : 'N:' + (r.firstName || '') + '|' + (r.lastName || ''); }
+function recsOfStudent(st) {
+  return S.screenings.filter(r => (r.studentId && r.studentId === st.id) || (!r.studentId && stuKey(r) === stuKey(st)) || (r.studentCode && r.studentCode === st.studentCode && st.studentCode));
+}
+function latestOf(list, type) {
+  return list.filter(r => r.formType === type).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0];
+}
+function resultBadge(r) {
+  if (r.status === 'draft') return `<span class="badge b-warn"><span class="ms" style="font-size:15px">edit</span>ฉบับร่าง</span>`;
+  if (r.result === 'พบ') return `<span class="badge b-bad">พบความบกพร่อง</span>`;
+  if (r.result === 'ไม่พบ') return `<span class="badge b-ok">ไม่พบ</span>`;
+  return `<span class="badge b-mute">ยังไม่สรุป</span>`;
+}
+function ldDetail(r) {
+  if (!(r.formType || '').startsWith('LD') || r.result !== 'พบ') return '';
+  const a = []; if (r.readFound === 'Y') a.push('อ่าน'); if (r.writeFound === 'Y') a.push('เขียน'); if (r.mathFound === 'Y') a.push('คำนวณ');
+  return a.length ? 'ด้าน' + a.join(', ') : '';
+}
+function formBadge(type) { const f = FORMS[type]; return f ? `<span class="badge" style="background:${f.color}18;color:${f.color}">${f.short}</span>` : type; }
+function uniqueStudents(recs) { const s = new Set(); recs.forEach(r => s.add(r.studentId || stuKey(r))); return s.size; }
+
+function vDashboard() {
+  const recs = S.screenings.filter(r => r.status !== 'draft');
+  const found = recs.filter(r => r.result === 'พบ');
+  const nStu = S.students.length, nScr = uniqueStudents(recs), nFound = uniqueStudents(found);
+  const pct = nScr ? Math.round(nFound * 1000 / nScr) / 10 : 0;
+  const lv = levels();
+  const byLevel = lv.map(l => {
+    const st = S.students.filter(s => s.level === l).length;
+    const rr = recs.filter(r => r.level === l);
+    return { l, st, scr: uniqueStudents(rr), found: uniqueStudents(rr.filter(r => r.result === 'พบ')) };
+  });
+  const recent = [...S.screenings].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0, 7);
+  const drafts = S.screenings.filter(r => r.status === 'draft').length;
+  $('#view').innerHTML = `
+  <div class="card hero mb">
+    <div class="hero-art"><span><span class="ms">menu_book</span></span><span><span class="ms">psychology</span></span><span><span class="ms">diversity_1</span></span><span><span class="ms">workspace_premium</span></span></div>
+    <div class="row" style="align-items:flex-start;flex-direction:column;gap:18px">
+      <div><h2>คัดกรองนักเรียนอย่างเป็นระบบ ครบทุกแบบในที่เดียว</h2><p>${esc(S.settings.schoolName)} • ปีการศึกษา ${esc(S.year)} — กรอกตามแบบต้นฉบับ สรุปผลตามเกณฑ์อัตโนมัติ และส่งออก PDF ได้ทันที</p></div>
+      <div class="row"><button class="btn light" onclick="go('screen')"><span class="ms">add_circle</span>เริ่มคัดกรอง</button>
+      <button class="btn ghost" onclick="go('report')"><span class="ms">description</span>ดูรายงาน</button></div>
+    </div></div>
+  <div class="grid g4 mb">
+    ${kpi('groups', 'นักเรียนทั้งหมด', nStu, 'คน', 'tone-lilac')}
+    ${kpi('fact_check', 'คัดกรองแล้ว', nScr, `คน (${recs.length} ฉบับ)`, 'tone-mint')}
+    ${kpi('report', 'พบแนวโน้มความบกพร่อง', nFound, 'คน', 'tone-peach')}
+    ${kpi('percent', 'ร้อยละที่พบ (ของผู้ที่คัดกรอง)', pct, '%', 'tone-butter')}
+  </div>
+  ${drafts ? `<div class="note mb"><span class="ms">info</span><div>มีแบบคัดกรอง <b>ฉบับร่าง ${drafts} ฉบับ</b> (ยกมาจากปีก่อน/ยังกรอกไม่ครบ) <a onclick="S.f.hstatus='draft';go('history')">ดูรายการ</a></div></div>` : ''}
+  <div class="grid g2 mb">
+    <div class="card"><div class="card-h"><span class="ms">bar_chart</span><h3>ผลการคัดกรองจำแนกตามระดับชั้น</h3></div><div class="chart-box"><canvas id="chLevel"></canvas></div></div>
+    <div class="card"><div class="card-h"><span class="ms">donut_large</span><h3>จำนวนที่พบ แยกตามประเภทแบบคัดกรอง</h3></div><div class="chart-box"><canvas id="chType"></canvas></div></div>
+  </div>
+  <div class="grid g2">
+    <div class="card"><div class="card-h"><span class="ms">trending_up</span><h3>ความคืบหน้าการคัดกรองรายชั้น</h3></div>
+      ${byLevel.filter(x => x.st || x.scr).map(x => { const p = x.st ? Math.min(100, Math.round(x.scr * 100 / x.st)) : (x.scr ? 100 : 0); return `<div class="lvl-prog"><b>${esc(x.l)}</b><div class="meter"><i style="width:${p}%"></i></div><span class="small muted">${x.scr}/${x.st || '-'} คน</span></div>`; }).join('') || '<div class="empty small">ยังไม่มีข้อมูลนักเรียน</div>'}
+      <div class="mt"><div class="card-h" style="margin-bottom:6px"><span class="ms">menu_book</span><h3>LD แยกรายด้าน</h3></div><div class="chart-box" style="height:170px"><canvas id="chLD"></canvas></div></div>
+    </div>
+    <div class="card"><div class="card-h"><span class="ms">schedule</span><h3>บันทึกล่าสุด</h3><a class="small" onclick="go('history')">ดูทั้งหมด</a></div>
+      ${recent.length ? `<div class="tbl-wrap"><table class="tbl"><tbody>${recent.map(r => `<tr style="cursor:pointer" onclick="go('form',{id:'${r.id}'})">
+        <td><div class="who"><div class="avatar">${esc(initials(r))}</div><div><b>${esc(fullName(r))}</b><div class="small muted">${esc(clsText(r))} • ${fmtTS(r.updatedAt)}</div></div></div></td>
+        <td>${formBadge(r.formType)}</td><td>${resultBadge(r)}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty"><span class="ms">inbox</span>ยังไม่มีการบันทึก</div>`}
+    </div>
+  </div>`;
+  const css = getComputedStyle(document.documentElement);
+  const pc = (css.getPropertyValue('--p') || '#4f46e5').trim();
+  const txt = css.getPropertyValue('--muted').trim(), grid = css.getPropertyValue('--line').trim();
+  Chart.defaults.font.family = "'IBM Plex Sans Thai',sans-serif"; Chart.defaults.color = txt;
+  const lvShow = byLevel.filter(x => x.st || x.scr);
+  S.charts.push(new Chart($('#chLevel'), { type: 'bar', data: { labels: lvShow.map(x => x.l), datasets: [
+    { label: 'นักเรียน', data: lvShow.map(x => x.st), backgroundColor: grid, borderRadius: 6 },
+    { label: 'คัดกรองแล้ว', data: lvShow.map(x => x.scr), backgroundColor: pc, borderRadius: 6 },
+    { label: 'พบ', data: lvShow.map(x => x.found), backgroundColor: '#ff8a5c', borderRadius: 6 }] },
+    options: { maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } }, scales: { x: { grid: { display: false } }, y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: grid } } } } }));
+  const tf = FORM_ORDER.map(t => found.filter(r => r.formType === t).length);
+  S.charts.push(new Chart($('#chType'), { type: 'doughnut', data: { labels: FORM_ORDER.map(t => FORMS[t].name), datasets: [{ data: tf, backgroundColor: FORM_ORDER.map(t => FORMS[t].color), borderWidth: 0 }] },
+    options: { maintainAspectRatio: false, cutout: '62%', plugins: { legend: { position: 'right' } } } }));
+  const ld = found.filter(r => r.formType.startsWith('LD'));
+  S.charts.push(new Chart($('#chLD'), { type: 'bar', data: { labels: ['ด้านการอ่าน', 'ด้านการเขียน', 'ด้านการคำนวณ'], datasets: [{ data: [ld.filter(r => r.readFound === 'Y').length, ld.filter(r => r.writeFound === 'Y').length, ld.filter(r => r.mathFound === 'Y').length], backgroundColor: ['#b9a8ff', '#8cc4ff', '#86e0ad'], borderRadius: 999 }] },
+    options: { indexAxis: 'y', maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: grid } }, y: { grid: { display: false } } } } }));
+}
+const TONES = ['tone-lilac', 'tone-mint', 'tone-peach', 'tone-butter', 'tone-sky', 'tone-rose'];
+function kpi(icon, label, val, unit, tone) {
+  return `<div class="card kpi"><div class="ic ${tone || 'tone-lilac'}"><span class="ms">${icon}</span></div>
+    <div><div class="v">${val}<span class="unit"> ${unit}</span></div><div class="l">${label}</div></div></div>`;
+}
+
+function vScreen() {
+  const lv = levels();
+  const counts = {}; S.students.forEach(s => counts[s.level] = (counts[s.level] || 0) + 1);
+  if (!S.f.level) S.f.level = lv.find(l => counts[l]) || lv[0] || '';
+  const rms = [...new Set(S.students.filter(s => s.level === S.f.level).map(s => s.room).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'th', { numeric: true }));
+  let list = S.students.filter(s => s.level === S.f.level && (!S.f.room || s.room === S.f.room));
+  if (S.f.q) { const q = S.f.q.toLowerCase(); list = list.filter(s => (fullName(s) + ' ' + s.studentCode).toLowerCase().includes(q)); }
+  list.sort((a, b) => (a.room || '').localeCompare(b.room || '', 'th', { numeric: true }) || (+a.no || 0) - (+b.no || 0) || fullName(a).localeCompare(fullName(b), 'th'));
+  const ldT = ldTypeForLevel(S.f.level);
+  $('#view').innerHTML = `
+  <div class="card mb">
+    <div class="row mb" style="margin-bottom:12px"><span class="ms" style="color:var(--p)">school</span><b>เลือกระดับชั้น</b><span class="spacer"></span>
+      <button class="btn sm soft" id="manualBtn"><span class="ms">person_add</span>กรอกแบบไม่มีรายชื่อ</button>
+      <button class="btn sm" id="classPdf"><span class="ms">picture_as_pdf</span>PDF ทั้งชั้น/ห้อง</button></div>
+    <div class="chips" id="lvChips">${lv.map(l => `<span class="chip ${l === S.f.level ? 'on' : ''}" data-l="${esc(l)}">${esc(l)}<span class="cnt">${counts[l] || 0}</span></span>`).join('')}</div>
+    <div class="row mt">
+      <div class="chips">${['', ...rms].map(r => `<span class="chip ${r === S.f.room ? 'on' : ''}" data-r="${esc(r)}">${r ? 'ห้อง ' + esc(r) : 'ทุกห้อง'}</span>`).join('')}</div>
+      <span class="spacer"></span>
+      <div class="search" style="width:260px"><span class="ms">search</span><input class="inp" id="stuQ" placeholder="ค้นหาชื่อ / เลขประจำตัว" value="${esc(S.f.q)}"></div>
+    </div>
+  </div>
+  <div class="row small muted mb" style="margin-bottom:10px;gap:14px">
+    <span>แบบ LD ของชั้นนี้: <b>${FORMS[ldT].name}</b></span><span class="spacer"></span>
+    <span class="badge b-ok">● ไม่พบ</span><span class="badge b-bad">● พบ</span><span class="badge b-warn">● ฉบับร่าง</span><span class="badge b-mute">○ ยังไม่คัดกรอง</span>
+  </div>
+  ${list.length ? `<div class="stu-grid">${list.map(s => stuCard(s, ldT)).join('')}</div>` :
+    `<div class="card empty"><span class="ms">person_search</span>ไม่พบนักเรียนในระดับชั้นนี้<br><br><button class="btn primary" onclick="go('students')"><span class="ms">upload</span>นำเข้าข้อมูลนักเรียน</button></div>`}`;
+  $$('#lvChips .chip').forEach(c => c.onclick = () => { S.f.level = c.dataset.l; S.f.room = ''; vScreen(); });
+  $$('[data-r]').forEach(c => c.onclick = () => { S.f.room = c.dataset.r; vScreen(); });
+  const q = $('#stuQ'); q.oninput = () => { S.f.q = q.value; clearTimeout(q._t); q._t = setTimeout(() => { vScreen(); const n = $('#stuQ'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); };
+  $$('[data-open]').forEach(b => b.onclick = () => { const [sid, type, id] = b.dataset.open.split('|'); go('form', id ? { id } : { studentId: sid, type }); });
+  $('#manualBtn').onclick = () => go('form', { manual: true, type: ldT });
+  $('#classPdf').onclick = () => {
+    const ids = S.screenings.filter(r => r.level === S.f.level && (!S.f.room || r.room === S.f.room) && r.status !== 'draft').map(r => r.id);
+    if (!ids.length) return toast('ยังไม่มีแบบคัดกรองในชั้น/ห้องนี้', 'err');
+    exportScreenings(ids, `แบบคัดกรอง_${S.f.level}${S.f.room ? '_' + S.f.room : ''}_${S.year}.pdf`);
+  };
+}
+function stuCard(s, ldT) {
+  const recs = recsOfStudent(s);
+  const btn = type => {
+    const r = latestOf(recs, type) || (type.startsWith('LD') ? latestOf(recs, type === 'LD_P' ? 'LD_S' : 'LD_P') : null);
+    const t = r ? r.formType : type;
+    const cls = !r ? '' : r.status === 'draft' ? 'draft' : r.result === 'พบ' ? 'found' : 'done';
+    const ic = !r ? 'add' : r.status === 'draft' ? 'edit' : r.result === 'พบ' ? 'error' : 'check_circle';
+    return `<button class="fbtn ${cls}" data-open="${s.id}|${t}|${r ? r.id : ''}" title="${FORMS[t].name}"><span class="ms">${ic}</span>${FORMS[t].short}</button>`;
+  };
+  return `<div class="stu">
+    <div class="who"><div class="avatar">${esc(s.no || initials(s))}</div><div style="min-width:0"><b>${esc(fullName(s))}</b>
+      <div class="small muted">${esc(clsText(s))}${s.studentCode ? ' • ' + esc(s.studentCode) : ''}${s.birthDate ? ' • อายุ ' + calcAge(s.birthDate).y + ' ปี' : ''}</div></div></div>
+    <div class="forms">${btn(ldT)}${btn('ID')}${btn('AU')}</div></div>`;
+}
+
+async function vForm() {
+  const p = S.params;
+  $('#view').innerHTML = `<div class="loading-full"><div class="spinner"></div>กำลังเตรียมแบบคัดกรอง...</div>`;
+  let rec;
+  try {
+    if (p.id) {
+      rec = await api('getScreening', { id: p.id });
+      if (!rec) { toast('ไม่พบข้อมูล', 'err'); return go('history'); }
+    } else {
+      const st = S.students.find(s => s.id === p.studentId) || {};
+      rec = { id: '', year: S.year, formType: p.type || ldTypeForLevel(st.level), studentId: st.id || '', studentCode: st.studentCode || '',
+        prefix: st.prefix || '', firstName: st.firstName || '', lastName: st.lastName || '', birthDate: st.birthDate || '',
+        level: st.level || S.f.level || '', room: st.room || '', parentName: st.parentName || '', evalDate: todayISO(),
+        round: String(S.screenings.filter(r => r.formType === p.type && r.studentId && r.studentId === st.id).length + 1), result: '', status: 'done' };
+      const sc = S.screeners.filter(x => x.active !== 'N');
+      if (sc[0]) { rec.s1Id = sc[0].id; rec.s1Name = sc[0].prefix + sc[0].name; rec.s1Cert = sc[0].certNo; }
+      if (sc[1]) { rec.s2Id = sc[1].id; rec.s2Name = sc[1].prefix + sc[1].name; rec.s2Cert = sc[1].certNo; }
+      rec.manualMode = !!p.manual;
+    }
+  } catch (e) { return fail(e); }
+  normDates(rec, ['birthDate', 'evalDate']);
+  rec.answers = normalizeAnswers(rec.formType, rec.answers);
+  if (!rec.evalDate) rec.evalDate = todayISO();
+  S.edit = { rec, dirty: false, manual: rec.resultManual === 'Y' };
+  drawForm();
+}
+
+function drawForm() {
+  const E = S.edit, r = E.rec, f = FORMS[r.formType];
+  const manualStu = !r.studentId;
+  const age = calcAge(r.birthDate, r.evalDate);
+  if (r.birthDate && age.y !== '') { r.ageY = age.y; r.ageM = age.m; }
+  const scOpts = sel => `<option value="">— เลือกผู้คัดกรอง —</option>` + S.screeners.map(s => `<option value="${s.id}" ${s.id === sel ? 'selected' : ''}>${esc(s.prefix + s.name)}${s.certNo ? ' (' + esc(s.certNo) + ')' : ''}</option>`).join('');
+  let qNo = 0;
+  const qItem = (path, no, text, v, extra) => `<div class="q-item ${v === 'Y' ? 'ans-Y' : ''}" data-path="${path}"><div class="no">${no}</div><div class="tx">${itemHtml(text).replace(/<span class="pz-mirror">/, '<span style="display:inline-block;transform:scaleX(-1);font-weight:700">')}${extra || ''}</div>
+     <div class="seg"><button class="y ${v === 'Y' ? 'on' : ''}" data-v="Y">ใช่</button><button class="n ${v === 'N' ? 'on' : ''}" data-v="N">ไม่ใช่</button></div></div>`;
+  let qs = '';
+  if (f.part1) {
+    qs += `<div class="card q-card mb"><div class="q-head"><span class="ms" style="color:var(--p)">filter_1</span><h4>ส่วนที่ ๑ การวิเคราะห์เบื้องต้น / ข้อมูลพื้นฐาน</h4><span class="badge b-p" id="cnt-p1"></span><button class="btn sm" data-alln="p1">ไม่ใช่ทั้งหมด</button></div>
+      ${f.part1.map((t, i) => qItem(`p1:${i}`, i + 1, t, r.answers.p1[i], i === 1 ? '<div class="subs">๑.๑ ด้านการอ่าน • ๑.๒ ด้านการเขียน • ๑.๓ ด้านการคำนวณ</div>' : '')).join('')}</div>`;
+  }
+  f.domains.forEach((d, di) => {
+    if (f.numbering === 'perDomain') qNo = 0;
+    const head = f.part1 ? `ส่วนที่ ๒ • ${d.name}` : d.name;
+    qs += `<div class="card q-card mb"><div class="q-head"><span class="ms" style="color:var(--p)">${f.part1 ? 'filter_2' : 'label'}</span><h4>${esc(head)}</h4><span class="badge b-p" id="cnt-${d.key}"></span><button class="btn sm" data-alln="${d.key}">ไม่ใช่ทั้งหมด</button></div>
+      ${d.items.map((t, i) => { qNo++; return qItem(`d:${d.key}:${i}`, qNo, t, r.answers.d[d.key][i]); }).join('')}</div>`;
+  });
+  $('#view').innerHTML = `
+  <div class="row mb" style="margin-bottom:14px">
+    <button class="btn sm" onclick="leaveForm()"><span class="ms">arrow_back</span>กลับ</button>
+    <div class="tabs" id="typeTabs">${FORM_ORDER.map(t => `<button class="tab ${t === r.formType ? 'on' : ''}" data-t="${t}"><span class="dot" style="background:${FORMS[t].color}"></span>${FORMS[t].short}</button>`).join('')}</div>
+    <span class="spacer"></span>
+    ${r.status === 'draft' ? '<span class="badge b-warn">ฉบับร่าง (ยกมา)</span>' : ''}${r.id ? '<span class="badge b-mute">แก้ไขข้อมูลเดิม</span>' : '<span class="badge b-p">บันทึกใหม่</span>'}
+  </div>
+  <div class="editor">
+    <div>
+      <div class="card mb">
+        <div class="card-h"><span class="ms">badge</span><h3>${esc(f.title)}${r.formType === 'LD_P' ? ' (ประถมศึกษา)' : ''}</h3>
+          <button class="btn sm soft" id="prevBtn"><span class="ms">history</span>ดึงข้อมูลครั้งก่อน</button></div>
+        ${manualStu ? `<div class="form-grid">
+            <div class="field"><label>คำนำหน้า</label><select class="inp" data-k="prefix">${['', 'ด.ช.', 'ด.ญ.', 'นาย', 'นางสาว'].map(x => `<option ${x === r.prefix ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+            <div class="field"><label>ชื่อ</label><input class="inp" data-k="firstName" value="${esc(r.firstName)}"></div>
+            <div class="field"><label>นามสกุล</label><input class="inp" data-k="lastName" value="${esc(r.lastName)}"></div>
+            <div class="field"><label>เลขประจำตัว</label><input class="inp" data-k="studentCode" value="${esc(r.studentCode)}"></div>
+          </div>` : `<div class="stu-card mb" style="margin-bottom:14px"><div class="avatar">${esc(initials(r))}</div><div><div style="font-size:18px;font-weight:700">${esc(fullName(r))}</div><div class="muted small">เลขประจำตัว ${esc(r.studentCode || '-')} • ${esc(clsText(r))}</div></div></div>`}
+        <div class="form-grid mt" style="margin-top:14px;grid-template-columns:repeat(2,minmax(0,1fr))">
+          <div class="field"><label>วัน เดือน ปี เกิด (พ.ศ.)</label>${thDatePicker('birthDate', r.birthDate, 'birth')}</div>
+          <div class="field"><label>อายุ ณ วันที่ประเมิน (คำนวณอัตโนมัติ)</label><div class="pair age-pair"><div class="unit-inp"><input class="inp" data-k="ageY" value="${esc(r.ageY)}" inputmode="numeric"><span>ปี</span></div><div class="unit-inp"><input class="inp" data-k="ageM" value="${esc(r.ageM)}" inputmode="numeric"><span>เดือน</span></div></div></div>
+          <div class="field"><label>วันที่ประเมิน (พ.ศ.)</label>${thDatePicker('evalDate', r.evalDate, 'eval')}</div>
+          <div class="field"><label>ระดับชั้น / ห้อง / ประเมินครั้งที่</label><div class="pair"><select class="inp" data-k="level" style="width:44%">${levels().map(l => `<option ${l === r.level ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select><input class="inp" data-k="room" value="${esc(r.room)}" style="width:28%" placeholder="ห้อง"><input class="inp" data-k="round" value="${esc(r.round)}" style="width:28%" placeholder="ครั้งที่"></div></div>
+        </div>
+      </div>
+      <div class="note mb"><span class="ms">touch_app</span><div>วิเคราะห์ลักษณะ/พฤติกรรมที่เด็กแสดงออกบ่อย ๆ แล้วเลือก <b>“ใช่”</b> หรือ <b>“ไม่ใช่”</b> ให้ตรงกับพฤติกรรมของเด็ก${r.formType === 'LD_P' ? ' โดยเปรียบเทียบกับเด็กทั่วไปในชั้นเรียน' : ''} (กดซ้ำเพื่อยกเลิก)</div></div>
+      <div id="qWrap">${qs}</div>
+      ${r.formType === 'ID' ? '<div class="note mb"><span class="ms">info</span><div><b>หมายเหตุ</b> ทั้งนี้พฤติกรรมดังกล่าวต้องเทียบเคียงกับพัฒนาการของเด็กทั่วไป</div></div>' : ''}
+      <div class="card mb">
+        <div class="card-h"><span class="ms">rate_review</span><h3>ความคิดเห็นเพิ่มเติม & ผู้คัดกรอง</h3></div>
+        <div class="field mb" style="margin-bottom:14px"><label>ความคิดเห็นเพิ่มเติม</label><textarea class="inp" data-k="comment" rows="3">${esc(r.comment || '')}</textarea></div>
+        <div class="form-grid">
+          <div class="field span2"><label>ผู้คัดกรองคนที่ ๑</label><select class="inp" data-sc="1">${scOpts(r.s1Id)}</select></div>
+          <div class="field span2"><label>ผู้คัดกรองคนที่ ๒</label><select class="inp" data-sc="2">${scOpts(r.s2Id)}</select></div>
+          <div class="field span2"><label>ชื่อผู้คัดกรอง ๑ / ใบวุฒิบัตรเลขที่</label><div class="pair"><input class="inp" data-k="s1Name" value="${esc(r.s1Name)}" style="width:62%"><input class="inp" data-k="s1Cert" value="${esc(r.s1Cert)}" style="width:38%"></div></div>
+          <div class="field span2"><label>ชื่อผู้คัดกรอง ๒ / ใบวุฒิบัตรเลขที่</label><div class="pair"><input class="inp" data-k="s2Name" value="${esc(r.s2Name)}" style="width:62%"><input class="inp" data-k="s2Cert" value="${esc(r.s2Cert)}" style="width:38%"></div></div>
+        </div>
+        ${S.screeners.length ? '' : '<div class="small muted mt">ยังไม่มีรายชื่อผู้คัดกรอง — เพิ่มได้ที่เมนู <a onclick="go(\'screeners\')">ผู้คัดกรอง & เกียรติบัตร</a></div>'}
+      </div>
+      <div class="card">
+        <div class="card-h"><span class="ms">family_restroom</span><h3>คำยินยอมของผู้ปกครอง</h3></div>
+        <div class="form-grid">
+          <div class="field span2"><label>ชื่อผู้ปกครอง (นาย / นาง / นางสาว)</label><input class="inp" data-k="parentName" value="${esc(r.parentName)}"></div>
+          <div class="field"><label>การคัดกรอง</label><div class="radio-row" style="padding-top:8px"><label><input type="radio" name="consent" value="Y" ${r.consent === 'Y' ? 'checked' : ''}>ยินยอม</label><label><input type="radio" name="consent" value="N" ${r.consent === 'N' ? 'checked' : ''}>ไม่ยินยอม</label></div></div>
+          <div class="field"><label>การจัดบริการช่วยเหลือ</label><div class="radio-row" style="padding-top:8px"><label><input type="radio" name="willing" value="Y" ${r.willing === 'Y' ? 'checked' : ''}>ยินดี</label><label><input type="radio" name="willing" value="N" ${r.willing === 'N' ? 'checked' : ''}>ไม่ยินดี</label></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="sticky">
+      <div class="card" id="sumCard"></div>
+    </div>
+  </div>`;
+  bindForm();
+  updateSummary();
+}
+
+function bindForm() {
+  const E = S.edit, r = E.rec;
+  $$('#qWrap .q-item').forEach(item => {
+    $$('.seg button', item).forEach(b => b.onclick = () => {
+      const parts = item.dataset.path.split(':');
+      const arr = parts[0] === 'p1' ? r.answers.p1 : r.answers.d[parts[1]];
+      const i = +parts[parts.length - 1];
+      arr[i] = arr[i] === b.dataset.v ? '' : b.dataset.v;
+      $$('.seg button', item).forEach(x => x.classList.toggle('on', x.dataset.v === arr[i]));
+      item.classList.toggle('ans-Y', arr[i] === 'Y');
+      E.dirty = true; updateSummary();
+    });
+  });
+  $$('[data-alln]').forEach(b => b.onclick = () => {
+    const k = b.dataset.alln; const arr = k === 'p1' ? r.answers.p1 : r.answers.d[k];
+    arr.forEach((v, i) => { if (!v) arr[i] = 'N'; });
+    E.dirty = true; drawForm();
+  });
+  $$('[data-k]').forEach(inp => inp.onchange = () => { r[inp.dataset.k] = toArabic(inp.value); E.dirty = true; });
+  $$('[data-date]').forEach(w => $$('select', w).forEach(sel => sel.onchange = () => {
+    r[w.dataset.date] = readThDate(w); E.dirty = true;
+    const a = calcAge(r.birthDate, r.evalDate);
+    if (r.birthDate && a.y !== '') { r.ageY = a.y; r.ageM = a.m; $('[data-k=ageY]').value = a.y; $('[data-k=ageM]').value = a.m; }
+  }));
+  $$('[data-sc]').forEach(sel => sel.onchange = () => {
+    const n = sel.dataset.sc, sc = S.screeners.find(x => x.id === sel.value);
+    r['s' + n + 'Id'] = sel.value; r['s' + n + 'Name'] = sc ? sc.prefix + sc.name : ''; r['s' + n + 'Cert'] = sc ? sc.certNo : '';
+    $(`[data-k=s${n}Name]`).value = r['s' + n + 'Name']; $(`[data-k=s${n}Cert]`).value = r['s' + n + 'Cert']; E.dirty = true;
+  });
+  $$('input[name=consent],input[name=willing]').forEach(x => x.onchange = () => { r[x.name] = x.value; E.dirty = true; });
+  $$('#typeTabs .tab').forEach(t => t.onclick = async () => {
+    const nt = t.dataset.t; if (nt === r.formType) return;
+    if (r.id) {
+
+      const ex = S.screenings.find(x => x.formType === nt && ((r.studentId && x.studentId === r.studentId) || stuKey(x) === stuKey(r)));
+      if (ex) return go('form', { id: ex.id });
+      if (r.studentId) return go('form', { studentId: r.studentId, type: nt });
+    }
+    const answered = JSON.stringify(r.answers).includes('"Y"') || JSON.stringify(r.answers).includes('"N"');
+    if (answered && !(await confirmDlg('เปลี่ยนประเภทแบบคัดกรอง คำตอบที่กรอกไว้จะถูกล้าง ต้องการดำเนินการต่อหรือไม่?'))) return;
+    r.formType = nt; r.answers = emptyAnswers(nt); drawForm();
+  });
+  $('#prevBtn').onclick = pullPrevious;
+}
+
+function updateSummary() {
+  const E = S.edit, r = E.rec, f = FORMS[r.formType];
+  const ev = evaluate(r.formType, r.answers);
+  E.ev = ev;
+
+  if (f.part1) { const c = r.answers.p1.filter(v => v === 'Y').length; const el = $('#cnt-p1'); if (el) el.textContent = `ใช่ ${c}/3`; }
+  f.domains.forEach(d => { const el = $('#cnt-' + d.key); if (el) { const c = ev.domains[d.key].count; el.textContent = r.formType === 'ID' ? `ใช่ ${c}/2` : `ใช่ ${c}${d.threshold ? ' • เกณฑ์ ≥' + d.threshold : ''}`; el.className = 'badge ' + (ev.domains[d.key].hit ? 'b-bad' : 'b-p'); } });
+  const auto = ev.found ? 'พบ' : 'ไม่พบ';
+  if (!E.manual) {
+    r.result = auto;
+    if (f.part1) {
+      const p1done = r.answers.p1.every(v => v);
+      r.part1Found = p1done ? (ev.part1Found ? 'Y' : 'N') : '';
+      r.readFound = ev.flags.read ? 'Y' : ''; r.writeFound = ev.flags.write ? 'Y' : ''; r.mathFound = ev.flags.math ? 'Y' : ''; r.behavFound = ev.flags.behav ? 'Y' : '';
+    }
+  }
+  const dom = f.domains.map(d => {
+    const x = ev.domains[d.key];
+    const max = r.formType === 'ID' ? 2 : (d.threshold || 2);
+    const w = Math.min(100, Math.round(x.count * 100 / (r.formType === 'ID' ? 2 : d.items.length)));
+    return `<div class="dom-row"><div class="row"><span style="flex:1">${esc(d.short || d.name)}</span><b style="color:${x.hit ? 'var(--bad)' : 'inherit'}">${x.count}</b><span class="muted small">/${r.formType === 'ID' ? 2 : d.items.length} ${x.hit ? '⚑' : ''}</span></div><div class="meter ${x.hit ? 'hit' : ''}"><i style="width:${w}%"></i></div></div>`;
+  }).join('');
+  const crit = { LD_P: 'ส่วนที่ ๑ ใช่ครบ ๓ ข้อ และด้านใดด้านหนึ่งถึงเกณฑ์ (อ่าน≥๗ เขียน≥๗ คำนวณ≥๖ พฤติกรรม≥๔)', LD_S: 'ส่วนที่ ๑ ใช่ครบ ๓ ข้อ และด้านใดด้านหนึ่งถึงเกณฑ์ (อ่าน≥๗ เขียน≥๗ คำนวณ≥๕ พฤติกรรม≥๔)', ID: 'ทักษะที่ตอบ “ใช่” ทั้ง ๒ ข้อ = ไม่ผ่าน • ไม่ผ่านตั้งแต่ ๒ ทักษะ = มีแนวโน้ม', AU: 'ตอบ “ใช่” อย่างน้อย ๒ ด้าน ๆ ละ ๒ ข้อขึ้นไป = มีแนวโน้ม' }[r.formType];
+  const resCls = !ev.complete && !E.manual ? 'result-pending' : r.result === 'พบ' ? 'result-found' : 'result-ok';
+  const ldBoxes = f.part1 ? `<div class="radio-row small mt" style="margin-top:8px">
+      <label><input type="checkbox" data-flag="readFound" ${r.readFound === 'Y' ? 'checked' : ''} ${E.manual ? '' : 'disabled'}>ด้านการอ่าน</label>
+      <label><input type="checkbox" data-flag="writeFound" ${r.writeFound === 'Y' ? 'checked' : ''} ${E.manual ? '' : 'disabled'}>ด้านการเขียน</label>
+      <label><input type="checkbox" data-flag="mathFound" ${r.mathFound === 'Y' ? 'checked' : ''} ${E.manual ? '' : 'disabled'}>ด้านการคำนวณ</label></div>` : '';
+  $('#sumCard').innerHTML = `
+    <div class="card-h"><span class="ms">analytics</span><h3>สรุปผลอัตโนมัติ</h3></div>
+    <div class="ring" style="--v:${ev.progress}"><b>${ev.progress}%</b></div>
+    <div class="center small muted" style="text-align:center;margin-top:6px">ความครบถ้วนของการตอบ</div>
+    ${f.part1 ? `<div class="dom-row mt"><div class="row"><span style="flex:1">ส่วนที่ ๑</span>${r.part1Found === 'Y' ? '<span class="badge b-bad">พบ</span>' : r.part1Found === 'N' ? '<span class="badge b-ok">ไม่พบ</span>' : '<span class="badge b-mute">รอ</span>'}</div></div>` : ''}
+    ${dom}
+    <div class="result-box ${resCls}"><div class="small">ผลการคัดกรอง</div><div class="big">${!ev.complete && !E.manual ? 'ยังตอบไม่ครบ' : r.result === 'พบ' ? 'พบความบกพร่อง' : 'ไม่พบความบกพร่อง'}</div>
+      <div class="small">${!ev.complete && !E.manual ? 'ผลเบื้องต้น: ' + auto : esc(r.result === 'พบ' ? (ldDetail(r) || (ev.detail || []).join(', ')) : (f.part1 && r.part1Found === 'N' ? 'ส่วนที่ ๑ ไม่เข้าเกณฑ์' : (r.formType.startsWith('LD') ? '' : (ev.detail || []).join(', '))))}</div></div>
+    <div class="small muted" style="line-height:1.6">${crit}</div>
+    <label class="row small mt" style="margin-top:12px;cursor:pointer"><input type="checkbox" id="manualChk" ${E.manual ? 'checked' : ''}>กำหนดผลการคัดกรองเอง</label>
+    ${E.manual ? `<div class="radio-row small" style="margin-top:6px"><label><input type="radio" name="mres" value="พบ" ${r.result === 'พบ' ? 'checked' : ''}>พบความบกพร่อง</label><label><input type="radio" name="mres" value="ไม่พบ" ${r.result === 'ไม่พบ' ? 'checked' : ''}>ไม่พบ</label></div>` : ''}
+    ${ldBoxes}
+    <div class="grid mt" style="gap:8px;margin-top:16px">
+      <button class="btn primary" id="saveBtn" style="justify-content:center"><span class="ms">save</span>บันทึกข้อมูล</button>
+      <div class="row" style="gap:8px"><button class="btn" id="savePdfBtn" style="flex:1;justify-content:center"><span class="ms">picture_as_pdf</span>บันทึก + PDF</button>
+      <button class="btn icon" id="pvBtn" title="ดูตัวอย่าง"><span class="ms">visibility</span></button>
+      <button class="btn icon" id="prBtn" title="พิมพ์"><span class="ms">print</span></button></div>
+      ${r.id ? '<button class="btn danger sm" id="delBtn" style="justify-content:center"><span class="ms">delete</span>ลบแบบคัดกรองนี้</button>' : ''}
+    </div>`;
+  $('#manualChk').onchange = e => { E.manual = e.target.checked; E.dirty = true; updateSummary(); };
+  $$('input[name=mres]').forEach(x => x.onchange = () => { r.result = x.value; E.dirty = true; updateSummary(); });
+  $$('[data-flag]').forEach(x => x.onchange = () => { r[x.dataset.flag] = x.checked ? 'Y' : ''; E.dirty = true; });
+  $('#saveBtn').onclick = () => saveForm();
+  $('#savePdfBtn').onclick = async () => { const rec = await saveForm(); if (rec) exportScreeningRecs([recForPrint()], pdfName(recForPrint())); };
+  $('#pvBtn').onclick = () => exportScreeningRecs([recForPrint()], pdfName(recForPrint()), 'preview');
+  $('#prBtn').onclick = () => exportScreeningRecs([recForPrint()], pdfName(recForPrint()), 'print');
+  const del = $('#delBtn'); if (del) del.onclick = async () => {
+    if (!(await confirmDlg('ต้องการลบแบบคัดกรองนี้ใช่หรือไม่? การลบไม่สามารถย้อนกลับได้', 'ลบ', true))) return;
+    busy(true, 'กำลังลบ...'); try { await api('deleteScreening', { id: r.id }); S.screenings = S.screenings.filter(x => x.id !== r.id); busy(false); toast('ลบเรียบร้อย'); S.edit.dirty = false; go('history'); } catch (e) { fail(e); }
+  };
+}
+function recForPrint() { return Object.assign({}, S.edit.rec); }
+function pdfName(r) { return `${FORMS[r.formType].short}_${(r.firstName || '') + '_' + (r.lastName || '')}_${r.year || S.year}.pdf`.replace(/\s+/g, '_'); }
+async function leaveForm() { if (S.edit && S.edit.dirty && !(await confirmDlg('มีข้อมูลที่ยังไม่ได้บันทึก ต้องการออกจากหน้านี้หรือไม่?', 'ออก'))) return; S.edit = null; go(S.params.from || 'screen'); }
+
+async function saveForm() {
+  const E = S.edit, r = E.rec;
+  if (!r.firstName) { toast('กรุณากรอกชื่อนักเรียน', 'err'); return null; }
+  const ev = evaluate(r.formType, r.answers);
+  if (!ev.complete && !E.manual && !(await confirmDlg(`ยังตอบไม่ครบทุกข้อ (${ev.progress}%) ต้องการบันทึกเป็น <b>ฉบับร่าง</b> หรือไม่?`, 'บันทึกฉบับร่าง'))) return null;
+  normDates(r, ['birthDate', 'evalDate']);
+  const ag = calcAge(r.birthDate, r.evalDate);
+  if (r.birthDate && ag.y !== '') { r.ageY = ag.y; r.ageM = ag.m; }
+  const rec = Object.assign({}, r);
+  rec.status = ev.complete || E.manual ? 'done' : 'draft';
+  rec.resultManual = E.manual ? 'Y' : '';
+  rec.summary = JSON.stringify({ progress: ev.progress, domains: Object.fromEntries(Object.entries(ev.domains).map(([k, v]) => [k, v.count])) });
+  rec.answers = JSON.stringify(r.answers);
+  rec.year = rec.year || S.year;
+  delete rec.manualMode; delete rec.checkMark;
+  busy(true, 'กำลังบันทึกข้อมูล...');
+  try {
+    const saved = await api('saveScreening', { record: rec });
+    r.id = saved.id; r.status = saved.status; r.createdAt = saved.createdAt; r.updatedAt = saved.updatedAt;
+    const i = S.screenings.findIndex(x => x.id === saved.id);
+    if (i >= 0) S.screenings[i] = saved; else S.screenings.push(saved);
+    E.dirty = false; busy(false);
+    toast(rec.status === 'draft' ? 'บันทึกฉบับร่างเรียบร้อย' : 'บันทึกข้อมูลเรียบร้อย');
+    updateSummary();
+    return saved;
+  } catch (e) { fail(e); return null; }
+}
+
+async function pullPrevious() {
+  const r = S.edit.rec;
+  busy(true, 'กำลังค้นหาข้อมูลครั้งก่อน...');
+  let list = [];
+  try { list = await api('studentHistory', { studentCode: r.studentCode, firstName: r.firstName, lastName: r.lastName }); } catch (e) { return fail(e); }
+  busy(false);
+  list = list.filter(x => x.id !== r.id && x.answers);
+  openModal({ title: 'ดึงข้อมูลจากการคัดกรองครั้งก่อน', wide: false,
+    body: list.length ? `<div class="small muted mb" style="margin-bottom:10px">เลือกรายการเพื่อคัดลอกคำตอบ ความคิดเห็น และข้อมูลผู้ปกครองมาใส่ในแบบนี้ (ต้องเป็นแบบคัดกรองประเภทเดียวกัน)</div>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>ปีการศึกษา</th><th>แบบ</th><th>ครั้งที่</th><th>วันที่</th><th>ผล</th><th></th></tr></thead><tbody>
+      ${list.map(x => `<tr><td>${esc(x.year)}</td><td>${formBadge(x.formType)}</td><td class="num">${esc(x.round)}</td><td>${thaiDate(x.evalDate, true)}</td><td>${resultBadge(x)}</td>
+      <td><button class="btn sm primary" data-pick="${x.id}" ${x.formType !== r.formType ? 'disabled title="คนละประเภทแบบ"' : ''}>ใช้ข้อมูลนี้</button></td></tr>`).join('')}</tbody></table></div>`
+      : `<div class="empty"><span class="ms">search_off</span>ไม่พบประวัติการคัดกรองของนักเรียนคนนี้</div>` });
+  $$('[data-pick]').forEach(b => b.onclick = () => {
+    const x = list.find(y => y.id === b.dataset.pick);
+    r.answers = normalizeAnswers(r.formType, x.answers);
+    ['comment', 'parentName', 'consent', 'willing'].forEach(k => { if (x[k] && !r[k]) r[k] = x[k]; });
+    if (!r.id) r.round = String((parseInt(x.round, 10) || 1) + 1);
+    S.edit.dirty = true; closeModal(); drawForm(); toast('คัดลอกข้อมูลจากปีการศึกษา ' + x.year + ' แล้ว — ตรวจสอบและแก้ไขก่อนบันทึก');
+  });
+}
+
+async function exportDocs(pages, filename, opt) {
+  opt = opt || {};
+  busy(true, 'กำลังสร้างไฟล์ PDF...', 0);
+  try {
+    const pdf = await buildPdf(pages, { landscape: opt.landscape, onProgress: (i, n) => busy(true, `กำลังสร้าง PDF หน้า ${i}/${n}`, Math.round(i * 100 / n)) });
+    busy(false);
+    showPdfReady(new Uint8Array(pdf.output('arraybuffer')), filename, pages.length);
+  } catch (e) { fail(e); }
+}
+async function exportScreeningRecs(recs, filename, mode) {
+  busy(true, 'กำลังสร้าง PDF จากแบบคัดกรองต้นฉบับ...');
+  try {
+    const bytes = await makeScreeningPdf(recs);
+    busy(false);
+    if (mode === 'preview') return previewPdf(bytes, 'ตัวอย่างแบบคัดกรอง', filename);
+    if (mode === 'print') return printPdf(bytes, filename);
+    showPdfReady(bytes, filename, null, filename);
+  } catch (e) { fail(e); }
+}
+function previewPages(pages, title, filename, landscape) {
+  ensureDocCss();
+  openModal({ title, wide: true, body: `<div class="preview-wrap"><div class="pv" id="pv">${pages.join('')}</div></div>`,
+    foot: `<button class="btn" id="pvPrint"><span class="ms">print</span>พิมพ์</button><button class="btn primary" id="pvPdf"><span class="ms">picture_as_pdf</span>ส่งออก PDF</button>` });
+  const fit = () => { const w = $('.preview-wrap').clientWidth - 36; const pw = landscape ? 1123 : 794; const sc = Math.min(1, w / pw); const pv = $('#pv'); pv.style.transform = `scale(${sc})`; pv.style.width = pw + 'px'; pv.style.height = (pv.scrollHeight * sc) + 'px'; };
+  setTimeout(fit, 30);
+  $('#pvPrint').onclick = () => printPages(pages, landscape, title);
+  $('#pvPdf').onclick = () => { closeModal(); exportDocs(pages, filename || 'เอกสาร.pdf', { landscape }); };
+}
+async function exportScreenings(ids, filename) {
+  busy(true, 'กำลังโหลดข้อมูล...');
+  try {
+    const recs = await api('getScreeningsFull', { ids });
+    recs.sort((a, b) => (a.level + a.room).localeCompare(b.level + b.room, 'th', { numeric: true }) || fullName(a).localeCompare(fullName(b), 'th'));
+    await exportScreeningRecs(recs, filename);
+  } catch (e) { fail(e); }
+}
+
+function vHistory() {
+  const F = S.f;
+  let list = [...S.screenings];
+  if (F.hq) { const q = F.hq.toLowerCase(); list = list.filter(r => (fullName(r) + ' ' + r.studentCode + ' ' + r.s1Name + ' ' + r.s2Name).toLowerCase().includes(q)); }
+  if (F.hlevel) list = list.filter(r => r.level === F.hlevel);
+  if (F.hform) list = list.filter(r => r.formType === F.hform);
+  if (F.hres) list = list.filter(r => r.result === F.hres && r.status !== 'draft');
+  if (F.hstatus) list = list.filter(r => (r.status || 'done') === F.hstatus);
+  list.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+  const per = 20, pages = Math.max(1, Math.ceil(list.length / per));
+  F.hpage = Math.min(F.hpage, pages);
+  const rows = list.slice((F.hpage - 1) * per, F.hpage * per);
+  const nSel = Object.keys(F.hsel).filter(k => F.hsel[k]).length;
+  $('#view').innerHTML = `
+  <div class="card mb"><div class="row">
+    <div class="search" style="flex:1;min-width:220px"><span class="ms">search</span><input class="inp" id="hq" placeholder="ค้นหาชื่อนักเรียน / เลขประจำตัว / ผู้คัดกรอง" value="${esc(F.hq)}"></div>
+    <select class="inp" id="hlevel" style="width:auto"><option value="">ทุกระดับชั้น</option>${levels().map(l => `<option ${l === F.hlevel ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+    <select class="inp" id="hform" style="width:auto"><option value="">ทุกแบบคัดกรอง</option>${FORM_ORDER.map(t => `<option value="${t}" ${t === F.hform ? 'selected' : ''}>${FORMS[t].name}</option>`).join('')}</select>
+    <select class="inp" id="hres" style="width:auto"><option value="">ทุกผล</option><option ${F.hres === 'พบ' ? 'selected' : ''}>พบ</option><option ${F.hres === 'ไม่พบ' ? 'selected' : ''}>ไม่พบ</option></select>
+    <select class="inp" id="hstatus" style="width:auto"><option value="">ทุกสถานะ</option><option value="done" ${F.hstatus === 'done' ? 'selected' : ''}>บันทึกแล้ว</option><option value="draft" ${F.hstatus === 'draft' ? 'selected' : ''}>ฉบับร่าง</option></select>
+  </div></div>
+  <div class="card">
+    <div class="row mb" style="margin-bottom:12px"><b>${list.length}</b><span class="muted">รายการ</span><span class="spacer"></span>
+      ${nSel ? `<span class="badge b-p">เลือก ${nSel}</span><button class="btn sm" id="clrSel">ล้างที่เลือก</button>` : ''}
+      <button class="btn sm" id="pdfSel" ${nSel ? '' : 'disabled'}><span class="ms">picture_as_pdf</span>PDF ที่เลือก</button>
+      <button class="btn sm" id="xlsx"><span class="ms">table_view</span>ส่งออก Excel</button></div>
+    ${rows.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th style="width:36px"><input type="checkbox" id="selAll"></th><th>นักเรียน</th><th>ชั้น</th><th>แบบคัดกรอง</th><th class="num">ครั้งที่</th><th>วันที่ประเมิน</th><th>ผลการคัดกรอง</th><th>ผู้คัดกรอง</th><th>แก้ไขล่าสุด</th><th style="width:150px"></th></tr></thead><tbody>
+      ${rows.map(r => `<tr><td><input type="checkbox" data-sel="${r.id}" ${F.hsel[r.id] ? 'checked' : ''}></td>
+        <td><div class="who"><div class="avatar">${esc(initials(r))}</div><div><a data-hist="${r.id}"><b>${esc(fullName(r))}</b></a><div class="small muted">${esc(r.studentCode || '')}</div></div></div></td>
+        <td>${esc(clsText(r))}</td><td>${formBadge(r.formType)}</td><td class="num">${esc(r.round || '')}</td><td>${thaiDate(r.evalDate, true) || '-'}</td>
+        <td>${resultBadge(r)}<div class="small muted">${esc(ldDetail(r))}</div></td><td class="small">${esc(r.s1Name || '')}${r.s2Name ? '<br>' + esc(r.s2Name) : ''}</td><td class="small muted">${fmtTS(r.updatedAt)}</td>
+        <td><div class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn icon sm" title="ดู/แก้ไข" data-edit="${r.id}"><span class="ms">edit</span></button>
+        <button class="btn icon sm" title="PDF" data-pdf="${r.id}"><span class="ms">picture_as_pdf</span></button>
+        <button class="btn icon sm danger" title="ลบ" data-del="${r.id}"><span class="ms">delete</span></button></div></td></tr>`).join('')}
+    </tbody></table></div>
+    <div class="pager"><span class="small muted">หน้า ${F.hpage}/${pages}</span><button class="btn sm" id="pPrev" ${F.hpage <= 1 ? 'disabled' : ''}><span class="ms">chevron_left</span></button><button class="btn sm" id="pNext" ${F.hpage >= pages ? 'disabled' : ''}><span class="ms">chevron_right</span></button></div>`
+    : `<div class="empty"><span class="ms">inbox</span>ไม่พบรายการ</div>`}
+  </div>`;
+  const re = () => { F.hpage = 1; vHistory(); };
+  const q = $('#hq'); q.oninput = () => { F.hq = q.value; clearTimeout(q._t); q._t = setTimeout(() => { re(); const n = $('#hq'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 300); };
+  ['hlevel', 'hform', 'hres', 'hstatus'].forEach(id => $('#' + id).onchange = e => { F[id] = e.target.value; re(); });
+  $$('[data-edit]').forEach(b => b.onclick = () => go('form', { id: b.dataset.edit, from: 'history' }));
+  $$('[data-pdf]').forEach(b => b.onclick = () => { const r = S.screenings.find(x => x.id === b.dataset.pdf); exportScreenings([r.id], pdfName(r)); });
+  $$('[data-del]').forEach(b => b.onclick = async () => {
+    const r = S.screenings.find(x => x.id === b.dataset.del);
+    if (!(await confirmDlg(`ลบแบบคัดกรอง <b>${esc(FORMS[r.formType].short)}</b> ของ <b>${esc(fullName(r))}</b> ใช่หรือไม่?`, 'ลบ', true))) return;
+    busy(true, 'กำลังลบ...'); try { await api('deleteScreening', { id: r.id }); S.screenings = S.screenings.filter(x => x.id !== r.id); busy(false); toast('ลบเรียบร้อย'); vHistory(); } catch (e) { fail(e); }
+  });
+  $$('[data-sel]').forEach(c => c.onchange = () => { F.hsel[c.dataset.sel] = c.checked; vHistory(); });
+  const sa = $('#selAll'); if (sa) sa.onchange = () => { rows.forEach(r => F.hsel[r.id] = sa.checked); vHistory(); };
+  const cs = $('#clrSel'); if (cs) cs.onclick = () => { F.hsel = {}; vHistory(); };
+  $('#pdfSel').onclick = () => exportScreenings(Object.keys(F.hsel).filter(k => F.hsel[k]), `แบบคัดกรอง_${S.year}.pdf`);
+  $('#xlsx').onclick = () => exportXlsx(list.map(r => ({ 'ปีการศึกษา': r.year, 'เลขประจำตัว': r.studentCode, 'ชื่อ-นามสกุล': fullName(r), 'ระดับชั้น': r.level, 'ห้อง': r.room,
+    'แบบคัดกรอง': FORMS[r.formType].name, 'ครั้งที่': r.round, 'วันที่ประเมิน': thaiDate(r.evalDate), 'ผลการคัดกรอง': r.status === 'draft' ? 'ฉบับร่าง' : r.result, 'รายละเอียด': ldDetail(r),
+    'ผู้คัดกรอง 1': r.s1Name, 'ผู้คัดกรอง 2': r.s2Name, 'ความคิดเห็น': r.comment })), `ประวัติการคัดกรอง_${S.year}.xlsx`);
+  $$('[data-hist]').forEach(a => a.onclick = async () => {
+    const r = S.screenings.find(x => x.id === a.dataset.hist);
+    busy(true, 'กำลังโหลดประวัติ...');
+    try {
+      const list = await api('studentHistory', { studentCode: r.studentCode, firstName: r.firstName, lastName: r.lastName }); busy(false);
+      openModal({ title: 'ประวัติการคัดกรองทุกปีการศึกษา: ' + fullName(r), wide: true, body: `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>ปีการศึกษา</th><th>ชั้น</th><th>แบบ</th><th class="num">ครั้งที่</th><th>วันที่ประเมิน</th><th>ผล</th><th></th></tr></thead><tbody>
+        ${list.map(x => `<tr><td><b>${esc(x.year)}</b></td><td>${esc(clsText(x))}</td><td>${formBadge(x.formType)}</td><td class="num">${esc(x.round)}</td><td>${thaiDate(x.evalDate, true)}</td><td>${resultBadge(x)} <span class="small muted">${esc(ldDetail(x))}</span></td>
+        <td><button class="btn sm" data-hp="${x.id}"><span class="ms">picture_as_pdf</span></button>${x.year === S.year ? ` <button class="btn sm" data-he="${x.id}"><span class="ms">edit</span></button>` : ''}</td></tr>`).join('')}</tbody></table></div>` });
+      $$('[data-hp]').forEach(b => b.onclick = () => { const x = list.find(y => y.id === b.dataset.hp); closeModal(); exportScreeningRecs([x], pdfName(x)); });
+      $$('[data-he]').forEach(b => b.onclick = () => { closeModal(); go('form', { id: b.dataset.he, from: 'history' }); });
+    } catch (e) { fail(e); }
+  });
+}
+
+function exportXlsx(rows, filename, sheetName) {
+  const ws = XLSX.utils.json_to_sheet(rows.length ? rows : [{ '': 'ไม่มีข้อมูล' }]);
+  ws['!cols'] = Object.keys(rows[0] || { a: 1 }).map(k => ({ wch: Math.max(10, Math.min(40, k.length + 6)) }));
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, sheetName || 'ข้อมูล');
+  XLSX.writeFile(wb, filename);
+}
+
+function buildReportData() {
+  const F = S.f;
+  const recs = S.screenings.filter(r => r.status !== 'draft' && (!F.rlevel || r.level === F.rlevel) && (!F.rform || r.formType === F.rform || (F.rform === 'LD' && r.formType.startsWith('LD'))));
+  const lv = F.rlevel ? [F.rlevel] : levels();
+  const mk = (label, stuList, rr) => {
+    const u = f => uniqueStudents(rr.filter(f));
+    const scr = uniqueStudents(rr), found = u(r => r.result === 'พบ');
+    return { level: label, students: stuList.length, screened: scr, ld: u(r => r.formType.startsWith('LD') && r.result === 'พบ'), read: u(r => r.formType.startsWith('LD') && r.result === 'พบ' && r.readFound === 'Y'),
+      write: u(r => r.formType.startsWith('LD') && r.result === 'พบ' && r.writeFound === 'Y'), math: u(r => r.formType.startsWith('LD') && r.result === 'พบ' && r.mathFound === 'Y'),
+      id: u(r => r.formType === 'ID' && r.result === 'พบ'), au: u(r => r.formType === 'AU' && r.result === 'พบ'), found, pct: scr ? (Math.round(found * 1000 / scr) / 10).toFixed(1) : '0.0' };
+  };
+  const summary = lv.map(l => mk(l, S.students.filter(s => s.level === l), recs.filter(r => r.level === l))).filter(x => x.students || x.screened);
+  const tot = mk('รวม', S.students.filter(s => !F.rlevel || s.level === F.rlevel), recs); tot.total = true;
+  summary.push(tot);
+  const fmap = {};
+  recs.filter(r => r.result === 'พบ').forEach(r => {
+    const k = r.studentId || stuKey(r);
+    if (!fmap[k]) fmap[k] = { name: fullName(r), cls: clsText(r), level: r.level, room: r.room, parts: [], date: r.evalDate };
+    fmap[k].parts.push(r.formType.startsWith('LD') ? 'LD' + (ldDetail(r) ? ' (' + ldDetail(r) + ')' : '') : FORMS[r.formType].name.replace('ความบกพร่องทาง', '').replace('บุคคล', ''));
+    if (r.evalDate > fmap[k].date) fmap[k].date = r.evalDate;
+  });
+  const found = Object.values(fmap).map(x => Object.assign(x, { text: x.parts.join(', ') }))
+    .sort((a, b) => levels().indexOf(a.level) - levels().indexOf(b.level) || (a.room || '').localeCompare(b.room || '', 'th', { numeric: true }) || a.name.localeCompare(b.name, 'th'));
+  const filterText = [F.rlevel ? 'ระดับชั้น ' + F.rlevel : '', F.rform ? 'แบบ ' + (F.rform === 'LD' ? 'LD' : FORMS[F.rform].name) : ''].filter(Boolean).join(' • ');
+  return { summary, found, filterText };
+}
+function vReport() {
+  const F = S.f, d = buildReportData(), tot = d.summary[d.summary.length - 1];
+  $('#view').innerHTML = `
+  <div class="card mb"><div class="row">
+    <select class="inp" id="rlevel" style="width:auto"><option value="">ทุกระดับชั้น</option>${levels().map(l => `<option ${l === F.rlevel ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+    <select class="inp" id="rform" style="width:auto"><option value="">ทุกแบบคัดกรอง</option><option value="LD" ${F.rform === 'LD' ? 'selected' : ''}>LD (ทุกระดับ)</option>${FORM_ORDER.map(t => `<option value="${t}" ${t === F.rform ? 'selected' : ''}>${FORMS[t].name}</option>`).join('')}</select>
+    <span class="spacer"></span>
+    <button class="btn" id="rPrev"><span class="ms">visibility</span>ดูตัวอย่าง</button>
+    <button class="btn" id="rXlsx"><span class="ms">table_view</span>Excel</button>
+    <button class="btn primary" id="rPdf"><span class="ms">picture_as_pdf</span>ส่งออก PDF</button>
+  </div></div>
+  <div class="grid g4 mb">${kpi('groups', 'นักเรียน', tot.students, 'คน', 'tone-lilac')}${kpi('fact_check', 'คัดกรองแล้ว', tot.screened, 'คน', 'tone-mint')}${kpi('report', 'พบแนวโน้ม', tot.found, 'คน', 'tone-peach')}${kpi('percent', 'ร้อยละที่พบ', tot.pct, '%', 'tone-butter')}</div>
+  <div class="card mb"><div class="card-h"><span class="ms">table_chart</span><h3>สรุปผลจำแนกตามระดับชั้น</h3></div>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>ระดับชั้น</th><th class="num">นักเรียน</th><th class="num">คัดกรอง</th><th class="num">LD พบ</th><th class="num">อ่าน</th><th class="num">เขียน</th><th class="num">คำนวณ</th><th class="num">สติปัญญา</th><th class="num">ออทิสติก</th><th class="num">พบรวม</th><th class="num">ร้อยละ</th></tr></thead>
+    <tbody>${d.summary.map(r => `<tr style="${r.total ? 'font-weight:700;background:var(--soft)' : ''}"><td>${esc(r.level)}</td>${['students', 'screened', 'ld', 'read', 'write', 'math', 'id', 'au', 'found', 'pct'].map(k => `<td class="num">${r[k]}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>
+  <div class="card"><div class="card-h"><span class="ms">person_alert</span><h3>รายชื่อนักเรียนที่พบแนวโน้มความบกพร่อง (${d.found.length} คน)</h3></div>
+    ${d.found.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th class="num">ที่</th><th>ชื่อ - นามสกุล</th><th>ชั้น</th><th>ผลการคัดกรอง</th><th>วันที่ประเมิน</th></tr></thead><tbody>
+      ${d.found.map((r, i) => `<tr><td class="num">${i + 1}</td><td><b>${esc(r.name)}</b></td><td>${esc(r.cls)}</td><td>${esc(r.text)}</td><td>${thaiDate(r.date, true)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty"><span class="ms">sentiment_satisfied</span>ไม่พบนักเรียนที่มีแนวโน้มความบกพร่อง</div>'}
+  </div>`;
+  $('#rlevel').onchange = e => { F.rlevel = e.target.value; vReport(); };
+  $('#rform').onchange = e => { F.rform = e.target.value; vReport(); };
+  const pages = async () => renderReport(buildReportData(), { settings: S.settings, assets: await loadAssets(), year: S.year });
+  $('#rPrev').onclick = async () => previewPages(await pages(), 'ตัวอย่างรายงาน', `รายงานผลการคัดกรอง_${S.year}.pdf`);
+  $('#rPdf').onclick = async () => exportDocs(await pages(), `รายงานผลการคัดกรอง_${S.year}.pdf`);
+  $('#rXlsx').onclick = () => {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(d.summary.map(r => ({ 'ระดับชั้น': r.level, 'นักเรียน': r.students, 'คัดกรอง': r.screened, 'LD พบ': r.ld, 'ด้านการอ่าน': r.read, 'ด้านการเขียน': r.write, 'ด้านการคำนวณ': r.math, 'สติปัญญา': r.id, 'ออทิสติก': r.au, 'พบรวม': r.found, 'ร้อยละ': r.pct }))), 'สรุป');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(d.found.map((r, i) => ({ 'ที่': i + 1, 'ชื่อ-นามสกุล': r.name, 'ชั้น': r.cls, 'ผลการคัดกรอง': r.text, 'วันที่ประเมิน': thaiDate(r.date) }))), 'รายชื่อที่พบ');
+    XLSX.writeFile(wb, `รายงานผลการคัดกรอง_${S.year}.xlsx`);
+  };
+}
+
+const COL_ALIAS = {
+  studentCode: ['เลขประจำตัว', 'เลขประจำตัวนักเรียน', 'รหัส', 'รหัสนักเรียน', 'studentcode', 'id', 'เลขประจําตัว'],
+  prefix: ['คำนำหน้า', 'คำนำหน้าชื่อ', 'prefix', 'คํานําหน้า'],
+  firstName: ['ชื่อ', 'firstname', 'name'],
+  lastName: ['นามสกุล', 'สกุล', 'lastname'],
+  fullName: ['ชื่อ-นามสกุล', 'ชื่อ - นามสกุล', 'ชื่อ-สกุล', 'ชื่อสกุล', 'fullname'],
+  gender: ['เพศ', 'gender'],
+  birthDate: ['วันเกิด', 'วันเดือนปีเกิด', 'วัน/เดือน/ปีเกิด', 'วัน เดือน ปี เกิด', 'birthdate', 'dob'],
+  level: ['ระดับชั้น', 'ชั้น', 'level', 'class'],
+  room: ['ห้อง', 'room'],
+  no: ['เลขที่', 'no'],
+  parentName: ['ชื่อผู้ปกครอง', 'ผู้ปกครอง', 'parentname'],
+  note: ['หมายเหตุ', 'note']
+};
+const PREFIXES = ['เด็กชาย', 'เด็กหญิง', 'ด.ช.', 'ด.ญ.', 'นางสาว', 'นาย', 'นาง', 'น.ส.'];
+function normPrefix(p) { return { 'เด็กชาย': 'ด.ช.', 'เด็กหญิง': 'ด.ญ.', 'น.ส.': 'นางสาว' }[p] || p; }
+function parseAnyDate(v) {
+  if (v == null || v === '') return '';
+  if (v instanceof Date && !isNaN(v)) { let y = v.getFullYear(); if (y > 2400) y -= 543; return `${y}-${String(v.getMonth() + 1).padStart(2, '0')}-${String(v.getDate()).padStart(2, '0')}`; }
+  if (typeof v === 'number') { const d = new Date(Math.round((v - 25569) * 864e5)); return parseAnyDate(new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())); }
+  const s = String(v).trim();
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) { let y = +m[1]; if (y > 2400) y -= 543; return `${y}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`; }
+  m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/);
+  if (m) { let y = +m[3]; if (y < 100) y += y > 40 ? 2500 : 2000; if (y > 2400) y -= 543; return `${y}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`; }
+  m = s.match(/^(\d{1,2})\s+(\S+)\s+(\d{4})$/);
+  if (m) { const mi = TH_MONTHS.indexOf(m[2]) >= 0 ? TH_MONTHS.indexOf(m[2]) : TH_MONTHS_S.indexOf(m[2]); if (mi >= 0) { let y = +m[3]; if (y > 2400) y -= 543; return `${y}-${String(mi + 1).padStart(2, '0')}-${m[1].padStart(2, '0')}`; } }
+  return '';
+}
+function mapImportRows(aoa) {
+
+  let hi = aoa.findIndex(r => r && r.some(c => { const t = String(c || '').trim().toLowerCase(); return Object.values(COL_ALIAS).some(a => a.includes(t)); }));
+  if (hi < 0) hi = 0;
+  const head = aoa[hi].map(c => String(c || '').trim().toLowerCase());
+  const idx = {};
+  Object.entries(COL_ALIAS).forEach(([k, al]) => { const i = head.findIndex(h => al.includes(h)); if (i >= 0) idx[k] = i; });
+  const out = [];
+  aoa.slice(hi + 1).forEach(r => {
+    if (!r || !r.some(c => String(c || '').trim())) return;
+    const g = k => idx[k] != null ? r[idx[k]] : '';
+    const o = { studentCode: String(g('studentCode') || '').trim(), prefix: String(g('prefix') || '').trim(), firstName: String(g('firstName') || '').trim(), lastName: String(g('lastName') || '').trim(),
+      gender: String(g('gender') || '').trim(), birthDate: parseAnyDate(g('birthDate')), level: String(g('level') || '').trim(), room: String(g('room') || '').trim(),
+      no: String(g('no') || '').trim(), parentName: String(g('parentName') || '').trim(), note: String(g('note') || '').trim() };
+    let fn = String(g('fullName') || '').trim();
+    if (!o.firstName && fn) {
+      const pf = PREFIXES.find(p => fn.startsWith(p)); if (pf) { o.prefix = o.prefix || pf; fn = fn.slice(pf.length).trim(); }
+      const parts = fn.split(/\s+/); o.firstName = parts.shift() || ''; o.lastName = parts.join(' ');
+    }
+    if (!o.prefix) { const pf = PREFIXES.find(p => o.firstName.startsWith(p)); if (pf) { o.prefix = pf; o.firstName = o.firstName.slice(pf.length).trim(); } }
+    o.prefix = normPrefix(o.prefix);
+    const lm = o.level.replace(/\s/g, '').match(/^(อ|ป|ม)\.?(\d)(?:\/(\d+))?$/);
+    if (lm) { o.level = `${lm[1]}.${lm[2]}`; if (lm[3] && !o.room) o.room = lm[3]; }
+    if (!o.gender) o.gender = /ด\.ญ\.|นางสาว|นาง/.test(o.prefix) ? 'หญิง' : /ด\.ช\.|นาย/.test(o.prefix) ? 'ชาย' : '';
+    if (o.firstName) out.push(o);
+  });
+  return out;
+}
+
+let IMPORT_ROWS = [];
+function vStudents() {
+  const F = S.f;
+  let list = S.students.filter(s => (!F.slevel || s.level === F.slevel) && (!F.sroom || s.room === F.sroom));
+  if (F.sq) { const q = F.sq.toLowerCase(); list = list.filter(s => (fullName(s) + ' ' + s.studentCode).toLowerCase().includes(q)); }
+  list.sort((a, b) => levels().indexOf(a.level) - levels().indexOf(b.level) || (a.room || '').localeCompare(b.room || '', 'th', { numeric: true }) || (+a.no || 0) - (+b.no || 0));
+  const lvl = levels();
+  $('#view').innerHTML = `
+  <div class="card mb">
+    <div class="card-h"><span class="ms">upload_file</span><h3>นำเข้าข้อมูลนักเรียน ปีการศึกษา ${esc(S.year)}</h3><button class="btn sm soft" id="tplBtn"><span class="ms">download</span>ดาวน์โหลดแม่แบบ Excel</button></div>
+    <div class="steps"><div class="step"><b>1</b>ดาวน์โหลดแม่แบบ หรือใช้ไฟล์จาก DMC/SGS</div><div class="step"><b>2</b>อัปโหลดไฟล์ .xlsx / .csv หรือวางข้อมูลจาก Excel</div><div class="step"><b>3</b>ตรวจสอบแล้วกดนำเข้า</div></div>
+    <div class="grid g2 mt">
+      <label class="drop" id="drop"><input type="file" id="file" accept=".xlsx,.xls,.csv" hidden><span class="ms">cloud_upload</span><div><b>คลิกเพื่อเลือกไฟล์</b> หรือลากไฟล์มาวาง</div><div class="small">รองรับ .xlsx .xls .csv</div></label>
+      <div class="field"><label>หรือวางข้อมูลจาก Excel / Google Sheets (รวมแถวหัวตาราง)</label><textarea class="inp" id="paste" rows="5" placeholder="เลขประจำตัว	คำนำหน้า	ชื่อ	นามสกุล	วันเกิด	ระดับชั้น	ห้อง	เลขที่"></textarea><button class="btn sm" id="pasteBtn" style="align-self:flex-start"><span class="ms">content_paste_go</span>อ่านข้อมูลที่วาง</button></div>
+    </div>
+    <div id="impPrev"></div>
+  </div>
+  <div class="card">
+    <div class="row mb" style="margin-bottom:12px">
+      <div class="search" style="flex:1;min-width:200px"><span class="ms">search</span><input class="inp" id="sq" placeholder="ค้นหา" value="${esc(F.sq)}"></div>
+      <select class="inp" id="slevel" style="width:auto"><option value="">ทุกระดับชั้น</option>${lvl.map(l => `<option ${l === F.slevel ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+      <select class="inp" id="sroom" style="width:auto"><option value="">ทุกห้อง</option>${rooms().map(r => `<option ${r === F.sroom ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select>
+      <span class="badge b-p">${list.length} คน</span>
+      <button class="btn sm" id="stuX"><span class="ms">table_view</span>Excel</button>
+      <button class="btn sm primary" id="addStu"><span class="ms">person_add</span>เพิ่มนักเรียน</button>
+    </div>
+    ${list.length ? `<div class="tbl-wrap" style="max-height:620px"><table class="tbl"><thead><tr><th>เลขประจำตัว</th><th>ชื่อ - นามสกุล</th><th>เพศ</th><th>วันเกิด</th><th>อายุ</th><th>ชั้น</th><th class="num">เลขที่</th><th>ผู้ปกครอง</th><th></th></tr></thead><tbody>
+      ${list.map(s => `<tr><td>${esc(s.studentCode)}</td><td><b>${esc(fullName(s))}</b></td><td>${esc(s.gender)}</td><td>${thaiDate(s.birthDate, true)}</td><td>${calcAge(s.birthDate).y}</td><td>${esc(clsText(s))}</td><td class="num">${esc(s.no)}</td><td class="small">${esc(s.parentName)}</td>
+      <td><div class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn icon sm" data-se="${s.id}"><span class="ms">edit</span></button><button class="btn icon sm danger" data-sd="${s.id}"><span class="ms">delete</span></button></div></td></tr>`).join('')}</tbody></table></div>`
+      : '<div class="empty"><span class="ms">group_off</span>ยังไม่มีข้อมูลนักเรียนในปีการศึกษานี้ — นำเข้าจากไฟล์ด้านบน หรือใช้ “ขึ้นปีการศึกษาใหม่” ในเมนูตั้งค่า</div>'}
+  </div>`;
+  $('#tplBtn').onclick = () => exportXlsx([{ 'เลขประจำตัว': '12345', 'คำนำหน้า': 'ด.ช.', 'ชื่อ': 'สมชาย', 'นามสกุล': 'ใจดี', 'เพศ': 'ชาย', 'วันเกิด': '12/05/2557', 'ระดับชั้น': 'ป.4', 'ห้อง': '1', 'เลขที่': '1', 'ชื่อผู้ปกครอง': 'นายสมศักดิ์ ใจดี', 'หมายเหตุ': '' }], 'แม่แบบรายชื่อนักเรียน.xlsx', 'นักเรียน');
+  const file = $('#file'), drop = $('#drop');
+  file.onchange = () => file.files[0] && readImportFile(file.files[0]);
+  drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+  drop.ondragleave = () => drop.classList.remove('over');
+  drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); e.dataTransfer.files[0] && readImportFile(e.dataTransfer.files[0]); };
+  $('#pasteBtn').onclick = () => { const t = $('#paste').value.trim(); if (!t) return; const aoa = t.split(/\r?\n/).map(l => l.split('\t').length > 1 ? l.split('\t') : l.split(',')); showImportPreview(mapImportRows(aoa)); };
+  const q = $('#sq'); q.oninput = () => { F.sq = q.value; clearTimeout(q._t); q._t = setTimeout(() => { vStudents(); const n = $('#sq'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 300); };
+  $('#slevel').onchange = e => { F.slevel = e.target.value; vStudents(); };
+  $('#sroom').onchange = e => { F.sroom = e.target.value; vStudents(); };
+  $('#addStu').onclick = () => studentDlg({ level: F.slevel || lvl[0] || '', room: F.sroom || '' });
+  $$('[data-se]').forEach(b => b.onclick = () => studentDlg(S.students.find(s => s.id === b.dataset.se)));
+  $$('[data-sd]').forEach(b => b.onclick = async () => {
+    const s = S.students.find(x => x.id === b.dataset.sd);
+    if (!(await confirmDlg(`ลบนักเรียน <b>${esc(fullName(s))}</b> ออกจากปีการศึกษา ${S.year}? (ข้อมูลการคัดกรองที่บันทึกไว้จะยังอยู่)`, 'ลบ', true))) return;
+    busy(true, 'กำลังลบ...'); try { await api('deleteStudent', { id: s.id }); S.students = S.students.filter(x => x.id !== s.id); busy(false); toast('ลบแล้ว'); vStudents(); } catch (e) { fail(e); }
+  });
+  $('#stuX').onclick = () => exportXlsx(list.map(s => ({ 'เลขประจำตัว': s.studentCode, 'คำนำหน้า': s.prefix, 'ชื่อ': s.firstName, 'นามสกุล': s.lastName, 'เพศ': s.gender, 'วันเกิด': s.birthDate ? thNumOff(thaiDateSlash(s.birthDate)) : '', 'ระดับชั้น': s.level, 'ห้อง': s.room, 'เลขที่': s.no, 'ชื่อผู้ปกครอง': s.parentName, 'หมายเหตุ': s.note })), `รายชื่อนักเรียน_${S.year}.xlsx`, 'นักเรียน');
+  if (IMPORT_ROWS.length) showImportPreview(IMPORT_ROWS);
+}
+function thNumOff(s) { return s; }
+function thaiDateSlash(iso) { const d = parseISO(iso); return d ? `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear() + 543}` : ''; }
+function readImportFile(f) {
+  const rd = new FileReader();
+  rd.onload = e => {
+    try {
+      const wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array', cellDates: true });
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' });
+      showImportPreview(mapImportRows(aoa));
+    } catch (er) { fail(er); }
+  };
+  rd.readAsArrayBuffer(f);
+}
+function showImportPreview(rows) {
+  IMPORT_ROWS = rows;
+  const lv = levels();
+  const bad = rows.filter(r => !r.level || lv.indexOf(r.level) < 0).length;
+  $('#impPrev').innerHTML = !rows.length ? `<div class="note mt"><span class="ms">error</span>ไม่พบข้อมูลที่อ่านได้ ตรวจสอบหัวคอลัมน์ให้ตรงกับแม่แบบ</div>` : `
+    <div class="row mt"><b>พบข้อมูล ${rows.length} คน</b>${bad ? `<span class="badge b-warn">${bad} คน ระดับชั้นไม่ตรงกับที่ตั้งค่าไว้</span>` : '<span class="badge b-ok">พร้อมนำเข้า</span>'}<span class="spacer"></span>
+      <label class="row small"><input type="radio" name="imode" value="upsert" checked>เพิ่ม/อัปเดต (จับคู่เลขประจำตัว)</label>
+      <label class="row small"><input type="radio" name="imode" value="replace">แทนที่รายชื่อปีนี้ทั้งหมด</label>
+      <button class="btn" id="impCancel">ยกเลิก</button><button class="btn primary" id="impGo"><span class="ms">done_all</span>นำเข้า ${rows.length} คน</button></div>
+    <div class="tbl-wrap mt" style="max-height:300px"><table class="tbl"><thead><tr><th>เลขประจำตัว</th><th>คำนำหน้า</th><th>ชื่อ</th><th>นามสกุล</th><th>วันเกิด</th><th>ชั้น</th><th>ห้อง</th><th>เลขที่</th><th>ผู้ปกครอง</th></tr></thead><tbody>
+    ${rows.slice(0, 200).map(r => `<tr><td>${esc(r.studentCode)}</td><td>${esc(r.prefix)}</td><td>${esc(r.firstName)}</td><td>${esc(r.lastName)}</td><td>${r.birthDate ? thaiDate(r.birthDate, true) : '<span class="badge b-warn">-</span>'}</td><td>${lv.includes(r.level) ? esc(r.level) : `<span class="badge b-warn">${esc(r.level || '-')}</span>`}</td><td>${esc(r.room)}</td><td>${esc(r.no)}</td><td>${esc(r.parentName)}</td></tr>`).join('')}</tbody></table></div>`;
+  const c = $('#impCancel'); if (c) c.onclick = () => { IMPORT_ROWS = []; $('#impPrev').innerHTML = ''; };
+  const g = $('#impGo'); if (g) g.onclick = async () => {
+    const mode = $('input[name=imode]:checked').value;
+    if (mode === 'replace' && !(await confirmDlg(`ลบรายชื่อนักเรียนปีการศึกษา ${S.year} ทั้งหมดแล้วนำเข้าใหม่ ${rows.length} คน?`, 'แทนที่', true))) return;
+    busy(true, 'กำลังนำเข้าข้อมูลนักเรียน...');
+    try {
+      const res = await api('importStudents', { rows, year: S.year, mode });
+      await load(S.year); busy(false); IMPORT_ROWS = [];
+      toast(`นำเข้าเรียบร้อย: เพิ่ม ${res.added} คน, อัปเดต ${res.updated} คน`); vStudents();
+    } catch (e) { fail(e); }
+  };
+}
+function studentDlg(s) {
+  s = Object.assign({ prefix: '', firstName: '', lastName: '', studentCode: '', gender: '', birthDate: '', level: '', room: '', no: '', parentName: '', note: '' }, s || {});
+  const inp = (k, l, t, span) => `<div class="field ${span || ''}"><label>${l}</label><input class="inp" ${t ? 'type="' + t + '"' : ''} data-f="${k}" value="${esc(s[k])}"></div>`;
+  openModal({ title: s.id ? 'แก้ไขข้อมูลนักเรียน' : 'เพิ่มนักเรียน', body: `<div class="form-grid">
+    <div class="field"><label>คำนำหน้า</label><select class="inp" data-f="prefix">${['', 'ด.ช.', 'ด.ญ.', 'นาย', 'นางสาว'].map(x => `<option ${x === s.prefix ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+    ${inp('firstName', 'ชื่อ')}${inp('lastName', 'นามสกุล')}${inp('studentCode', 'เลขประจำตัว')}
+    <div class="field"><label>เพศ</label><select class="inp" data-f="gender">${['', 'ชาย', 'หญิง'].map(x => `<option ${x === s.gender ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+    <div class="field span2"><label>วัน เดือน ปี เกิด (พ.ศ.)</label>${thDatePicker('birthDate', s.birthDate, 'birth')}</div>
+    <div class="field"><label>ระดับชั้น</label><select class="inp" data-f="level">${levels().map(x => `<option ${x === s.level ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+    ${inp('room', 'ห้อง')}${inp('no', 'เลขที่')}${inp('parentName', 'ชื่อผู้ปกครอง', '', 'span3')}${inp('note', 'หมายเหตุ', '', 'span4')}</div>`,
+    foot: `<button class="btn" data-close>ยกเลิก</button><button class="btn primary" id="stuSave"><span class="ms">save</span>บันทึก</button>` });
+  $('#stuSave').onclick = async () => {
+    $$('[data-f]').forEach(i => s[i.dataset.f] = i.value.trim());
+    { const w = $('#modal [data-date=birthDate]'); if (w) s.birthDate = readThDate(w); }
+    if (!s.firstName) return toast('กรุณากรอกชื่อ', 'err');
+    busy(true, 'กำลังบันทึก...');
+    try { const r = await api('saveStudent', { student: Object.assign({}, s, { year: S.year }) }); const i = S.students.findIndex(x => x.id === r.id); if (i >= 0) S.students[i] = r; else S.students.push(r); busy(false); closeModal(); toast('บันทึกเรียบร้อย'); renderView(); } catch (e) { fail(e); }
+  };
+}
+
+function screenerCount(sc) {
+  const nm = (sc.prefix || '') + sc.name;
+  return S.screenings.filter(r => r.status !== 'draft' && (r.s1Id === sc.id || r.s2Id === sc.id || r.s1Name === nm || r.s2Name === nm)).length;
+}
+const certsOf = sc => S.certificates.filter(c => c.screenerId === sc.id);
+const fileIcon = m => /pdf/.test(m) ? 'picture_as_pdf' : /image/.test(m) ? 'image' : 'description';
+const fmtSize = n => { n = +n || 0; return n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; };
+
+function vScreeners() {
+  const list = [...S.screeners].sort((a, b) => a.name.localeCompare(b.name, 'th'));
+  const nFiles = S.certificates.length;
+  $('#view').innerHTML = `
+  <div class="grid g3 mb">
+    ${kpi('badge', 'ผู้คัดกรอง', list.length, 'คน', 'tone-lilac')}
+    ${kpi('workspace_premium', 'ไฟล์เกียรติบัตรที่อัปโหลด', nFiles, 'ไฟล์', 'tone-butter')}
+    ${kpi('task_alt', 'มีเกียรติบัตรครบแล้ว', list.filter(x => certsOf(x).length).length, `/ ${list.length} คน`, 'tone-mint')}
+  </div>
+  <div class="card mb">
+    <div class="card-h"><span class="ms">workspace_premium</span><h3>ผู้คัดกรองและเกียรติบัตร ปีการศึกษา ${esc(S.year)}</h3>
+      <label class="btn sm"><span class="ms">upload_file</span>อัปโหลดหลายไฟล์ (จับคู่ชื่ออัตโนมัติ)<input type="file" id="bulkUp" multiple accept=".pdf,.jpg,.jpeg,.png,.webp" hidden></label>
+      <button class="btn sm" id="zipAll" ${nFiles ? '' : 'disabled'}><span class="ms">folder_zip</span>ดาวน์โหลดทั้งหมด (ZIP)</button>
+      <button class="btn sm primary" id="addSc"><span class="ms">person_add</span>เพิ่มผู้คัดกรอง</button></div>
+    <div class="note mb"><span class="ms">info</span><div>อัปโหลดไฟล์เกียรติบัตร/วุฒิบัตรของผู้คัดกรอง (PDF หรือรูปภาพ) ระบบเก็บไว้ใน Google Drive ของโรงเรียน ผู้ใช้ระบบดาวน์โหลดได้ทันที • การอัปโหลดหลายไฟล์จะจับคู่จาก <b>ชื่อไฟล์ที่มีชื่อผู้คัดกรอง</b> เช่น <code>กานดา ศรีสุข.pdf</code></div></div>
+    ${list.length ? `<div class="sc-list">${list.map(s => {
+      const cs = certsOf(s);
+      return `<div class="sc-row" data-drop="${s.id}">
+        <div class="who" style="min-width:230px;flex:1"><div class="avatar">${esc(initials(s))}</div><div><b>${esc(s.prefix + s.name)}</b><div class="small muted">${esc(s.position || '')}${s.certNo ? ' • วุฒิบัตรเลขที่ ' + esc(s.certNo) : ''}</div></div></div>
+        <div class="sc-meta"><span class="badge b-mute">คัดกรอง ${screenerCount(s)} ฉบับ</span></div>
+        <div class="sc-files">${cs.length ? cs.map(c => `<span class="file-chip"><span class="ms">${fileIcon(c.mimeType)}</span><a data-dlc="${c.id}" title="ดาวน์โหลด">${esc(c.title || c.fileName)}</a><button class="x" data-delc="${c.id}" title="ลบ"><span class="ms">close</span></button></span>`).join('') : '<span class="small muted">ยังไม่มีไฟล์เกียรติบัตร</span>'}</div>
+        <div class="row" style="gap:6px;flex-wrap:nowrap">
+          <label class="btn sm soft"><span class="ms">upload</span>อัปโหลด<input type="file" data-up="${s.id}" multiple accept=".pdf,.jpg,.jpeg,.png,.webp" hidden></label>
+          ${cs.length ? `<button class="btn sm" data-dlall="${s.id}"><span class="ms">download</span>${cs.length > 1 ? 'ทั้งหมด' : 'ดาวน์โหลด'}</button>` : ''}
+          <button class="btn icon sm" data-ed="${s.id}" title="แก้ไข"><span class="ms">edit</span></button>
+          <button class="btn icon sm danger" data-dl="${s.id}" title="ลบ"><span class="ms">delete</span></button>
+        </div></div>`; }).join('')}</div>`
+      : '<div class="empty"><span class="ms">person_off</span>ยังไม่มีรายชื่อผู้คัดกรอง — กด “เพิ่มผู้คัดกรอง”</div>'}
+  </div>`;
+  $('#addSc').onclick = () => screenerDlg({});
+  $$('[data-ed]').forEach(b => b.onclick = () => screenerDlg(S.screeners.find(s => s.id === b.dataset.ed)));
+  $$('[data-dl]').forEach(b => b.onclick = async () => {
+    const s = S.screeners.find(x => x.id === b.dataset.dl);
+    if (!(await confirmDlg(`ลบผู้คัดกรอง <b>${esc(s.prefix + s.name)}</b>? (ไฟล์เกียรติบัตรที่อัปโหลดไว้จะยังอยู่ใน Drive)`, 'ลบ', true))) return;
+    busy(true); try { await api('deleteScreener', { id: s.id }); S.screeners = S.screeners.filter(x => x.id !== s.id); busy(false); vScreeners(); } catch (e) { fail(e); }
+  });
+  $$('[data-up]').forEach(inp => inp.onchange = () => uploadCerts([...inp.files].map(f => ({ file: f, sc: S.screeners.find(x => x.id === inp.dataset.up) }))));
+  $$('[data-drop]').forEach(row => {
+    row.ondragover = e => { e.preventDefault(); row.classList.add('over'); };
+    row.ondragleave = () => row.classList.remove('over');
+    row.ondrop = e => { e.preventDefault(); row.classList.remove('over'); const sc = S.screeners.find(x => x.id === row.dataset.drop); uploadCerts([...e.dataTransfer.files].map(f => ({ file: f, sc }))); };
+  });
+  $('#bulkUp').onchange = e => bulkMatch([...e.target.files]);
+  $$('[data-dlc]').forEach(a => a.onclick = () => downloadCert(a.dataset.dlc));
+  $$('[data-delc]').forEach(b => b.onclick = async () => {
+    const c = S.certificates.find(x => x.id === b.dataset.delc);
+    if (!(await confirmDlg(`ลบไฟล์ <b>${esc(c.title || c.fileName)}</b> ของ ${esc(c.screenerName)}?`, 'ลบ', true))) return;
+    busy(true, 'กำลังลบ...'); try { await api('deleteCertificate', { id: c.id }); S.certificates = S.certificates.filter(x => x.id !== c.id); busy(false); toast('ลบไฟล์แล้ว'); vScreeners(); } catch (e) { fail(e); }
+  });
+  $$('[data-dlall]').forEach(b => b.onclick = () => {
+    const s = S.screeners.find(x => x.id === b.dataset.dlall), cs = certsOf(s);
+    if (cs.length === 1) downloadCert(cs[0].id); else zipCerts(cs, `เกียรติบัตร_${s.name}.zip`.replace(/\s+/g, '_'));
+  });
+  const z = $('#zipAll'); if (z) z.onclick = () => zipCerts(S.certificates, `เกียรติบัตรผู้คัดกรอง_${S.year}.zip`);
+}
+
+function readFileB64(file) {
+  return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(file); });
+}
+async function uploadCerts(items) {
+  items = items.filter(x => x.sc && x.file);
+  if (!items.length) return;
+  const big = items.find(x => x.file.size > 20 * 1048576);
+  if (big) return toast('ไฟล์ ' + big.file.name + ' ใหญ่เกิน 20 MB', 'err');
+  try {
+    for (let i = 0; i < items.length; i++) {
+      const { file, sc } = items[i];
+      busy(true, `กำลังอัปโหลด ${i + 1}/${items.length}: ${file.name}`, Math.round(i * 100 / items.length));
+      const rec = await api('uploadCertificate', { screenerId: sc.id, year: S.year, name: file.name, title: file.name.replace(/\.[^.]+$/, ''), mime: file.type, base64: await readFileB64(file) });
+      S.certificates.push(rec);
+    }
+    busy(false); toast(`อัปโหลดเรียบร้อย ${items.length} ไฟล์`); vScreeners();
+  } catch (e) { fail(e); vScreeners(); }
+}
+function bulkMatch(files) {
+  const norm = t => String(t || '').replace(/\s+/g, '').replace(/^(นาย|นางสาว|นาง|ว่าที่ร้อยตรี|ดร\.)/, '');
+  const rows = files.map(f => {
+    const fn = norm(f.name);
+    const sc = S.screeners.find(s => { const n = norm(s.name); const first = norm(String(s.name).split(/\s+/)[0]); return fn.includes(n) || (first.length > 2 && fn.includes(first)); });
+    return { file: f, sc };
+  });
+  openModal({ title: 'จับคู่ไฟล์กับผู้คัดกรอง', body: `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>ไฟล์</th><th>ผู้คัดกรอง</th></tr></thead><tbody>
+    ${rows.map((r, i) => `<tr><td><span class="ms">${fileIcon(r.file.type)}</span> ${esc(r.file.name)} <span class="small muted">${fmtSize(r.file.size)}</span></td>
+      <td><select class="inp" data-m="${i}"><option value="">— ไม่อัปโหลด —</option>${S.screeners.map(s => `<option value="${s.id}" ${r.sc && r.sc.id === s.id ? 'selected' : ''}>${esc(s.prefix + s.name)}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div>`,
+    foot: `<button class="btn" data-close>ยกเลิก</button><button class="btn primary" id="bulkGo"><span class="ms">upload</span>อัปโหลด</button>` });
+  $('#bulkGo').onclick = () => {
+    $$('[data-m]').forEach(sel => rows[+sel.dataset.m].sc = S.screeners.find(s => s.id === sel.value));
+    closeModal(); uploadCerts(rows);
+  };
+}
+async function downloadCert(id) {
+  busy(true, 'กำลังดาวน์โหลด...');
+  try { const f = await api('downloadCertificate', { id }); busy(false); downloadBytes(b64ToBytes(f.base64), f.name, f.mime); }
+  catch (e) { fail(e); }
+}
+async function zipCerts(list, zipName) {
+  if (!list.length) return;
+  try {
+    const zip = new JSZip(); const used = {};
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
+      busy(true, `กำลังรวมไฟล์ ${i + 1}/${list.length}`, Math.round(i * 100 / list.length));
+      const f = await api('downloadCertificate', { id: c.id });
+      let name = `${c.screenerName}/${f.name}`; if (used[name]) name = name.replace(/(\.[^.]+)?$/, `_${i}$1`); used[name] = 1;
+      zip.file(name, f.base64, { base64: true });
+    }
+    busy(true, 'กำลังสร้างไฟล์ ZIP...', 100);
+    const bytes = await zip.generateAsync({ type: 'uint8array' });
+    busy(false); downloadBytes(bytes, zipName, 'application/zip');
+  } catch (e) { fail(e); }
+}
+function screenerDlg(s) {
+  s = Object.assign({ prefix: 'นาง', name: '', position: 'ครู', certNo: '', phone: '', note: '', active: 'Y' }, s);
+  openModal({ title: s.id ? 'แก้ไขผู้คัดกรอง' : 'เพิ่มผู้คัดกรอง', body: `<div class="form-grid">
+    <div class="field"><label>คำนำหน้า</label><select class="inp" data-f="prefix">${['นาย', 'นาง', 'นางสาว', 'ว่าที่ร้อยตรี', 'ดร.', ''].map(x => `<option ${x === s.prefix ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+    <div class="field span3"><label>ชื่อ - นามสกุล</label><input class="inp" data-f="name" value="${esc(s.name)}"></div>
+    <div class="field span2"><label>ตำแหน่ง</label><input class="inp" data-f="position" value="${esc(s.position)}"></div>
+    <div class="field span2"><label>ใบวุฒิบัตร เลขที่ (พิมพ์ลงในแบบคัดกรอง)</label><input class="inp" data-f="certNo" value="${esc(s.certNo)}"></div>
+    <div class="field span2"><label>เบอร์โทร</label><input class="inp" data-f="phone" value="${esc(s.phone)}"></div>
+    <div class="field span2"><label>หมายเหตุ</label><input class="inp" data-f="note" value="${esc(s.note)}"></div>
+    ${s.id ? '' : `<div class="field span4"><label>ไฟล์เกียรติบัตร (ไม่บังคับ)</label><input type="file" class="inp" id="scFiles" multiple accept=".pdf,.jpg,.jpeg,.png,.webp"></div>`}</div>`,
+    foot: `<button class="btn" data-close>ยกเลิก</button><button class="btn primary" id="scSave"><span class="ms">save</span>บันทึก</button>` });
+  $('#scSave').onclick = async () => {
+    $$('[data-f]').forEach(i => s[i.dataset.f] = i.value.trim());
+    if (!s.name) return toast('กรุณากรอกชื่อ', 'err');
+    const files = $('#scFiles') ? [...$('#scFiles').files] : [];
+    busy(true, 'กำลังบันทึก...');
+    try {
+      const r = await api('saveScreener', { screener: Object.assign({}, s, { year: s.year || S.year }) });
+      const i = S.screeners.findIndex(x => x.id === r.id); if (i >= 0) S.screeners[i] = r; else S.screeners.push(r);
+      busy(false); closeModal(); toast('บันทึกเรียบร้อย');
+      if (files.length) await uploadCerts(files.map(f => ({ file: f, sc: r }))); else vScreeners();
+    } catch (e) { fail(e); }
+  };
+}
+
+function vSettings() {
+  const s = S.settings;
+  const inp = (k, l, span, type) => `<div class="field ${span || ''}"><label>${l}</label><input class="inp" ${type ? 'type="' + type + '"' : ''} data-set="${k}" value="${esc(s[k] || '')}"></div>`;
+  const yrs = S.years;
+  const nextY = String((+S.year || 2569) + 1);
+  $('#view').innerHTML = `
+  <div class="grid g2">
+    <div class="card"><div class="card-h"><span class="ms">school</span><h3>ข้อมูลโรงเรียน</h3></div>
+      <div class="form-grid">${inp('schoolName', 'ชื่อโรงเรียน', 'span4')}${inp('affiliation', 'สังกัด', 'span4')}
+        <div class="field span4"><label>โลโก้โรงเรียน</label><div class="row"><div class="brand-logo" style="width:56px;height:56px">${S.assets && S.assets.logo ? `<img src="${S.assets.logo}">` : '<span class="ms">image</span>'}</div>
+          <label class="btn sm"><span class="ms">upload</span>อัปโหลดรูป<input type="file" accept=".jpg,.jpeg,.png,.webp,.gif" hidden data-up="logoUrl"></label>
+          <input class="inp" data-set="logoUrl" value="${esc(s.logoUrl)}" placeholder="หรือวางลิงก์ / File ID ของ Google Drive" style="flex:1;min-width:160px"></div></div>
+      </div></div>
+    <div class="card"><div class="card-h"><span class="ms">palette</span><h3>ธีมและการแสดงผล</h3></div>
+      <div class="field"><label>โทนสีหลัก</label><div class="swatches" style="grid-template-columns:repeat(9,1fr)">${PRESETS.map(c => `<div class="swatch ${c === (s.themeColor || '').toLowerCase() ? 'on' : ''}" data-sw="${c}" style="background:${c}"></div>`).join('')}</div>
+        <div class="row"><input type="color" id="setColor" value="${esc(s.themeColor)}" style="width:48px;height:36px;border:0;background:none"><span class="small muted">กำหนดสีเอง</span><span class="spacer"></span>
+        <div class="tabs"><button class="tab ${s.themeMode !== 'dark' ? 'on' : ''}" data-mode="light"><span class="ms">light_mode</span>สว่าง</button><button class="tab ${s.themeMode === 'dark' ? 'on' : ''}" data-mode="dark"><span class="ms">dark_mode</span>มืด</button></div></div></div>
+      <div class="form-grid mt" style="grid-template-columns:1fr 1fr">
+        <div class="field"><label>เครื่องหมายในช่อง ใช่/ไม่ใช่ (PDF)</label><select class="inp" data-set="checkMark"><option value="✓" ${s.checkMark !== '/' ? 'selected' : ''}>✓ เครื่องหมายถูก</option><option value="/" ${s.checkMark === '/' ? 'selected' : ''}>/ ตามคำชี้แจงต้นฉบับ</option></select></div>
+        <div class="field"><label>สีข้อความที่กรอกลงแบบ (PDF)</label><select class="inp" data-set="pdfInk"><option value="black" ${s.pdfInk !== 'blue' ? 'selected' : ''}>ดำ (เหมือนพิมพ์)</option><option value="blue" ${s.pdfInk === 'blue' ? 'selected' : ''}>น้ำเงิน (เหมือนปากกา)</option></select></div></div>
+    </div>
+    <div class="card"><div class="card-h"><span class="ms">calendar_month</span><h3>ปีการศึกษาและระดับชั้น</h3></div>
+      <div class="form-grid">
+        <div class="field span2"><label>ปีการศึกษาปัจจุบัน (ค่าเริ่มต้นเมื่อเปิดระบบ)</label><select class="inp" data-set="currentYear">${[...new Set([...yrs, nextY])].sort().reverse().map(y => `<option ${y === s.currentYear ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
+        ${inp('years', 'รายการปีการศึกษาเพิ่มเติม (คั่นด้วย ,)', 'span2')}
+        ${inp('levels', 'ระดับชั้นที่เปิดสอน (เรียงจากต่ำไปสูง คั่นด้วย ,)', 'span4')}
+        ${inp('rooms', 'ห้องเรียน (คั่นด้วย ,)', 'span4')}
+      </div>
+      <div class="small muted mt">ระดับชั้น “ป.” และ “อ.” ใช้แบบคัดกรอง LD ประถมศึกษา, ระดับชั้น “ม.” ใช้แบบ LD มัธยมศึกษา โดยอัตโนมัติ</div></div>
+    <div class="card"><div class="card-h"><span class="ms">signature</span><h3>ผู้ลงนามในรายงาน</h3></div>
+      <div class="form-grid">${inp('directorName', 'ชื่อผู้อำนวยการ', 'span2')}${inp('directorPosition', 'ตำแหน่ง', 'span2')}${inp('coordinatorName', 'ผู้รับผิดชอบ/ผู้รายงาน', 'span2')}${inp('coordinatorPosition', 'ตำแหน่ง', 'span2')}</div></div>
+    <div class="card"><div class="card-h"><span class="ms">folder</span><h3>ไฟล์และฐานข้อมูล</h3></div>
+      <div class="form-grid">${inp('pdfFolderId', 'Folder ID เก็บไฟล์ PDF (เว้นว่าง = สร้างอัตโนมัติ)', 'span2')}${inp('certFolderId', 'Folder ID เก็บเกียรติบัตรผู้คัดกรอง', 'span2')}</div>
+      <div class="row mt"><a class="btn sm" href="${esc(S.sheetUrl)}" target="_blank"><span class="ms">table_view</span>เปิด Google Sheet ฐานข้อมูล</a>${s.pdfFolderId ? `<a class="btn sm" href="https:\/\/drive.google.com/drive/folders/${esc(s.pdfFolderId)}" target="_blank"><span class="ms">folder_open</span>โฟลเดอร์ PDF</a>` : ''}${s.certFolderId ? `<a class="btn sm" href="https:\/\/drive.google.com/drive/folders/${esc(s.certFolderId)}" target="_blank"><span class="ms">folder_open</span>โฟลเดอร์เกียรติบัตร</a>` : ''}</div></div>
+  </div>
+  <div class="row mt" style="justify-content:flex-end"><button class="btn primary" id="saveSet"><span class="ms">save</span>บันทึกการตั้งค่า</button></div>
+
+  <div class="card mt" style="border:1.5px solid var(--p-200)">
+    <div class="card-h"><span class="ms">upgrade</span><h3>ขึ้นปีการศึกษาใหม่ / ดึงข้อมูลไปบันทึกในปีการศึกษาต่อไป</h3></div>
+    <div class="note mb"><span class="ms">info</span><div>คัดลอกรายชื่อนักเรียน (เลื่อนชั้นอัตโนมัติตามลำดับระดับชั้น), รายชื่อผู้คัดกรอง และข้อมูลการคัดกรองเดิมไปเป็น <b>ฉบับร่าง “ประเมินครั้งถัดไป”</b> ในปีการศึกษาใหม่ เพื่อประเมินซ้ำ/ติดตามผลได้ทันที ข้อมูลปีเดิมจะไม่ถูกแก้ไข</div></div>
+    <div class="form-grid">
+      <div class="field"><label>จากปีการศึกษา</label><select class="inp" id="coFrom">${yrs.map(y => `<option ${y === S.year ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
+      <div class="field"><label>ไปยังปีการศึกษา</label><input class="inp" id="coTo" value="${nextY}"></div>
+      <div class="field span2"><label>ข้อมูลการคัดกรอง</label><select class="inp" id="coScr"><option value="found">ยกมาเฉพาะนักเรียนที่ “พบความบกพร่อง” (แนะนำ)</option><option value="all">ยกมาทั้งหมด</option><option value="none">ไม่ยกมา</option></select></div>
+    </div>
+    <div class="radio-row mt">
+      <label><input type="checkbox" id="coStu" checked>คัดลอกรายชื่อนักเรียน</label>
+      <label><input type="checkbox" id="coPro" checked>เลื่อนชั้นอัตโนมัติ (ชั้นสุดท้าย = จบการศึกษา)</label>
+      <label><input type="checkbox" id="coSc" checked>คัดลอกรายชื่อผู้คัดกรอง</label>
+      <label><input type="checkbox" id="coCur" checked>ตั้งเป็นปีการศึกษาปัจจุบัน</label>
+    </div>
+    <div class="row mt" style="justify-content:flex-end"><button class="btn primary" id="coRun"><span class="ms">rocket_launch</span>ดำเนินการ</button></div>
+  </div>`;
+  $$('[data-sw]').forEach(x => x.onclick = () => { setTheme(x.dataset.sw); vSettings(); });
+  $('#setColor').onchange = e => { setTheme(e.target.value); vSettings(); };
+  $$('[data-mode]').forEach(x => x.onclick = () => { setTheme(null, x.dataset.mode); vSettings(); });
+  $$('[data-up]').forEach(f => f.onchange = () => uploadImg(f.files[0], f.dataset.up));
+  $('#saveSet').onclick = async () => {
+    const o = {}; $$('[data-set]').forEach(i => o[i.dataset.set] = i.value.trim());
+    o.levels = o.levels.split(',').map(x => x.trim()).filter(Boolean).join(',');
+    busy(true, 'กำลังบันทึกการตั้งค่า...');
+    try { S.settings = await api('saveSettings', { settings: o }); await loadAssets(true); busy(false); $('#brandSchool').textContent = S.settings.schoolName; toast('บันทึกการตั้งค่าเรียบร้อย'); vSettings(); } catch (e) { fail(e); }
+  };
+  $('#coRun').onclick = async () => {
+    const p = { fromYear: $('#coFrom').value, toYear: $('#coTo').value.trim(), screeningMode: $('#coScr').value, copyStudents: $('#coStu').checked, promote: $('#coPro').checked, copyScreeners: $('#coSc').checked, setCurrent: $('#coCur').checked };
+    if (!/^\d{4}$/.test(p.toYear)) return toast('กรุณาระบุปีการศึกษาปลายทาง (พ.ศ. 4 หลัก)', 'err');
+    if (!(await confirmDlg(`ดึงข้อมูลจากปีการศึกษา <b>${p.fromYear}</b> ไปยัง <b>${p.toYear}</b> ใช่หรือไม่?`, 'ดำเนินการ'))) return;
+    busy(true, 'กำลังดึงข้อมูลไปปีการศึกษา ' + p.toYear + '...');
+    try {
+      const r = await api('carryOver', p);
+      await load(p.setCurrent ? p.toYear : S.year); busy(false);
+      openModal({ title: 'ดำเนินการเรียบร้อย', body: `<div class="grid g2">${kpi('groups', 'นักเรียนที่คัดลอก', r.students, 'คน', 'tone-lilac')}${kpi('school', 'จบการศึกษา', r.graduated, 'คน', 'tone-mint')}${kpi('assignment', 'แบบคัดกรองฉบับร่าง', r.screenings, 'ฉบับ', 'tone-peach')}${kpi('badge', 'ผู้คัดกรอง', r.screeners, 'คน', 'tone-butter')}</div>${r.skipped ? `<div class="small muted mt">ข้าม ${r.skipped} คน เนื่องจากมีอยู่แล้วในปีปลายทาง</div>` : ''}`,
+        foot: `<button class="btn primary" data-close>ตกลง</button>` });
+      vSettings();
+    } catch (e) { fail(e); }
+  };
+}
+function uploadImg(file, key) {
+  if (!file) return;
+  const rd = new FileReader();
+  rd.onload = () => {
+    const img = new Image();
+    img.onload = async () => {
+      const max = 700, sc = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas'); c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      busy(true, 'กำลังอัปโหลดรูป...');
+      try {
+        const r = await api('uploadImage', { dataUrl: c.toDataURL('image/png'), name: key + '.png' });
+        S.settings = await api('saveSettings', { settings: { [key]: r.id } });
+        await loadAssets(true); busy(false); toast('อัปโหลดเรียบร้อย'); vSettings();
+      } catch (e) { fail(e); }
+    };
+    img.src = rd.result;
+  };
+  rd.readAsDataURL(file);
+}
+</script>

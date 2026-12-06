@@ -1,0 +1,8 @@
+# clasp / credentials – ห้าม commit
+.clasp.json
+.clasprc.json
+**/.clasprc.json
+node_modules/
+.DS_Store
+Thumbs.db
+*.log

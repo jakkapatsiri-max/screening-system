@@ -1,0 +1,196 @@
+<script>
+
+const DOC_CSS = `
+
+.rp-page{width:210mm;height:297mm;padding:16mm 16mm 14mm 22mm;background:#fff;color:#000;font-family:'Sarabun',sans-serif;font-size:12pt;line-height:1.5;box-sizing:border-box;position:relative;overflow:hidden}
+.rp-page *{box-sizing:border-box}
+.rp-head{text-align:center;margin-bottom:8pt}
+.rp-head img{height:22mm;margin-bottom:2mm}
+.rp-head .t1{font-size:15pt;font-weight:700}
+.rp-head .t2{font-size:13pt;font-weight:700}
+.rp-h{font-weight:700;font-size:13pt;margin:10pt 0 4pt}
+table.rp{width:100%;border-collapse:collapse;font-size:11.5pt}
+table.rp th,table.rp td{border:0.8px solid #000;padding:2pt 4pt;text-align:center;line-height:1.35}
+table.rp th{background:#eef0f4;font-weight:700}
+table.rp td.l{text-align:left}
+table.rp tr.tot td{font-weight:700;background:#f6f7f9}
+.rp-sign{display:flex;justify-content:space-around;margin-top:26pt;text-align:center}
+.rp-foot{position:absolute;bottom:8mm;left:22mm;right:16mm;font-size:9.5pt;color:#555;display:flex;justify-content:space-between}
+`;
+
+function ensureDocCss() {
+  if (document.getElementById('docCss')) return;
+  const st = document.createElement('style');
+  st.id = 'docCss';
+  st.textContent = DOC_CSS;
+  document.head.appendChild(st);
+}
+
+function renderReport(data, ctx) {
+  const s = ctx.settings, a = ctx.assets || {};
+  const pages = [];
+  const head = `<div class="rp-head">${a.logo ? `<img src="${a.logo}">` : ''}
+    <div class="t1">รายงานผลการคัดกรองนักเรียนที่มีความบกพร่อง</div>
+    <div class="t2">${esc(s.schoolName)} ปีการศึกษา ${thNum(ctx.year)}</div>
+    ${data.filterText ? `<div>${esc(data.filterText)}</div>` : ''}</div>`;
+  const foot = n => `<div class="rp-foot"><span>พิมพ์จากระบบคัดกรอง • ${thNum(thaiDate(new Date().toISOString().slice(0, 10)))}</span><span>หน้า ${thNum(n)}</span></div>`;
+  const sumRows = data.summary.map(r => `<tr class="${r.total ? 'tot' : ''}"><td>${esc(r.level)}</td><td>${thNum(r.students)}</td><td>${thNum(r.screened)}</td>
+    <td>${thNum(r.ld)}</td><td>${thNum(r.read)}</td><td>${thNum(r.write)}</td><td>${thNum(r.math)}</td><td>${thNum(r.id)}</td><td>${thNum(r.au)}</td><td>${thNum(r.found)}</td><td>${thNum(r.pct)}</td></tr>`).join('');
+  const sumTable = `<div class="rp-h">ตารางที่ ๑ สรุปผลการคัดกรองจำแนกตามระดับชั้น</div>
+    <table class="rp"><tr><th rowspan="2">ระดับชั้น</th><th rowspan="2">นักเรียน<br>(คน)</th><th rowspan="2">คัดกรอง<br>(คน)</th><th colspan="4">ความบกพร่องทางการเรียนรู้ (LD)</th><th rowspan="2">สติปัญญา</th><th rowspan="2">ออทิสติก</th><th rowspan="2">พบรวม<br>(คน)</th><th rowspan="2">ร้อยละ</th></tr>
+    <tr><th>พบ</th><th>อ่าน</th><th>เขียน</th><th>คำนวณ</th></tr>${sumRows}</table>`;
+  const list = data.found;
+  const listHead = `<tr><th style="width:9%">ที่</th><th>ชื่อ - นามสกุล</th><th style="width:12%">ชั้น</th><th style="width:30%">ผลการคัดกรอง</th><th style="width:17%">วันที่ประเมิน</th></tr>`;
+  const listRow = (r, i) => `<tr><td>${thNum(i + 1)}</td><td class="l">${esc(r.name)}</td><td>${esc(r.cls)}</td><td class="l">${esc(r.text)}</td><td style="white-space:nowrap">${thNum(thaiDate(r.date, true))}</td></tr>`;
+  const sign = `<div class="rp-sign">
+      <div>ลงชื่อ...............................................ผู้รายงาน<br>(${esc(s.coordinatorName || '...............................................')})<br>${esc(s.coordinatorPosition || '')}</div>
+      <div>ลงชื่อ...............................................<br>(${esc(s.directorName || '...............................................')})<br>${esc(s.directorPosition || '')}</div></div>`;
+
+  const firstCap = Math.max(4, 24 - data.summary.length);
+  const chunks = [list.slice(0, firstCap)];
+  for (let i = firstCap; i < list.length; i += 34) chunks.push(list.slice(i, i + 34));
+  let start = 0;
+  chunks.forEach((ch, pi) => {
+    let h = pi === 0 ? head + sumTable + `<div class="rp-h">ตารางที่ ๒ รายชื่อนักเรียนที่พบแนวโน้มความบกพร่อง (${thNum(list.length)} คน)</div>` : '';
+    if (pi === 0 && !list.length) h += `<div style="padding:6pt 0">- ไม่พบนักเรียนที่มีแนวโน้มความบกพร่อง -</div>`;
+    if (ch.length) h += `<table class="rp">${listHead}${ch.map((r, i) => listRow(r, start + i)).join('')}</table>`;
+    start += ch.length;
+    const cap = pi === 0 ? firstCap : 34;
+    const isLast = pi === chunks.length - 1;
+    if (isLast && cap - ch.length >= 6) h += sign;
+    pages.push(`<div class="rp-page">${h}${foot(pi + 1)}</div>`);
+    if (isLast && cap - ch.length < 6) pages.push(`<div class="rp-page">${sign}${foot(pi + 2)}</div>`);
+  });
+  return pages;
+}
+
+async function loadDocFonts() {
+  const specs = ['400 16px Sarabun', '700 16px Sarabun'];
+  try { await Promise.all(specs.map(f => document.fonts.load(f, 'กขคabc๑๒'))); } catch (e) { }
+  try { await document.fonts.ready; } catch (e) { }
+}
+function waitImages(el) {
+  return Promise.all([...el.querySelectorAll('img')].map(img => img.complete ? 0 : new Promise(r => { img.onload = img.onerror = r; })));
+}
+
+async function buildPdf(pages, opt) {
+  opt = opt || {};
+  ensureDocCss();
+  await loadDocFonts();
+  const { jsPDF } = window.jspdf;
+  const first = typeof pages[0] === 'string' ? { html: pages[0] } : pages[0];
+  const pdf = new jsPDF({ orientation: (first.landscape || opt.landscape) ? 'l' : 'p', unit: 'mm', format: 'a4', compress: true });
+  const stage = document.getElementById('pdfStage');
+  for (let i = 0; i < pages.length; i++) {
+    const pg = typeof pages[i] === 'string' ? { html: pages[i], landscape: opt.landscape } : pages[i];
+    stage.innerHTML = pg.html;
+    const el = stage.firstElementChild;
+    await waitImages(el);
+    const canvas = await html2canvas(el, { scale: opt.scale || 2, backgroundColor: '#ffffff', useCORS: true, logging: false });
+    const img = canvas.toDataURL('image/jpeg', 0.9);
+    const L = !!pg.landscape;
+    if (i > 0) pdf.addPage('a4', L ? 'l' : 'p');
+    pdf.addImage(img, 'JPEG', 0, 0, L ? 297 : 210, L ? 210 : 297, undefined, 'FAST');
+    if (opt.onProgress) opt.onProgress(i + 1, pages.length);
+    await new Promise(r => setTimeout(r, 0));
+  }
+  stage.innerHTML = '';
+  return pdf;
+}
+
+function printPages(pagesHtml, landscape, title) {
+  const w = window.open('', '_blank');
+  if (!w) { toast('เบราว์เซอร์บล็อกหน้าต่างพิมพ์ กรุณาอนุญาต Pop-up', 'err'); return; }
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(title || 'พิมพ์เอกสาร')}</title>
+    <link href="https:\/\/fonts.googleapis.com/css2?family=Sarabun:wght@400;700&display=swap" rel="stylesheet">
+    <style>@page{size:A4 ${landscape ? 'landscape' : 'portrait'};margin:0}html,body{margin:0;background:#e5e7eb}
+    @media print{body{background:#fff}.rp-page{margin:0!important;box-shadow:none!important}}
+    .rp-page{margin:10px auto;box-shadow:0 2px 10px rgba(0,0,0,.2);page-break-after:always;break-after:page}
+    ${DOC_CSS}</style></head><body>${pagesHtml.join('')}
+    <script>document.fonts.ready.then(()=>setTimeout(()=>window.print(),400));<\/script></body></html>`);
+  w.document.close();
+}
+
+let TPL_CACHE = null;
+function b64ToBytes(b64) { const bin = atob(b64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
+function bytesToB64(bytes) { let s = ''; const ch = 0x8000; for (let i = 0; i < bytes.length; i += ch) s += String.fromCharCode.apply(null, bytes.subarray(i, i + ch)); return btoa(s); }
+async function loadTemplates() {
+  if (TPL_CACHE) return TPL_CACHE;
+  const d = await api('getTemplates');
+  const t = { templates: {}, font: null };
+  Object.keys(d).forEach(k => { if (k === 'FONT') t.font = b64ToBytes(d[k]); else t.templates[k] = b64ToBytes(d[k]); });
+  if (!t.font || !t.templates.LD_P) throw new Error('ไม่พบไฟล์ต้นฉบับใน Templates.html');
+  TPL_CACHE = t; return t;
+}
+async function makeScreeningPdf(records) {
+  const t = await loadTemplates();
+  return buildScreeningPdf(records, { PDFLib: window.PDFLib, fontkit: window.fontkit, templates: t.templates, font: t.font,
+    checkMark: S.settings.checkMark, ink: S.settings.pdfInk, school: S.settings.schoolName });
+}
+
+function downloadBytes(bytes, filename, mime) {
+  const blob = new Blob([bytes], { type: mime || 'application/pdf' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 4000);
+}
+let PDFJS_READY = null;
+function pdfjs() {
+  if (!PDFJS_READY) {
+    const lib = window.pdfjsLib;
+    if (lib && lib.GlobalWorkerOptions) lib.GlobalWorkerOptions.workerSrc = window.PDFJS_WORKER || 'https:\/\/cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+    PDFJS_READY = lib;
+  }
+  return PDFJS_READY;
+}
+async function renderPdfToCanvases(bytes, scale, onPage) {
+  const doc = await pdfjs().getDocument({ data: bytes.slice(0) }).promise;
+  const out = [];
+  for (let i = 1; i <= doc.numPages; i++) {
+    const page = await doc.getPage(i);
+    const vp = page.getViewport({ scale });
+    const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
+    await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+    out.push(c); if (onPage) onPage(c, i, doc.numPages);
+  }
+  return out;
+}
+async function previewPdf(bytes, title, filename) {
+  openModal({ title, wide: true, body: `<div class="preview-wrap" id="pvw"><div class="loading-full" style="padding:60px 0;color:#fff"><div class="spinner"></div>กำลังแสดงตัวอย่าง...</div></div>`,
+    foot: `<button class="btn" id="pvPrint"><span class="ms">print</span>พิมพ์</button><button class="btn" id="pvDrive"><span class="ms">add_to_drive</span>บันทึกลง Drive</button><button class="btn primary" id="pvDl"><span class="ms">download</span>ดาวน์โหลด PDF</button>` });
+  $('#pvPrint').onclick = () => printPdf(bytes, title);
+  $('#pvDl').onclick = () => downloadBytes(bytes, filename);
+  $('#pvDrive').onclick = () => saveBytesToDrive(bytes, filename);
+  try {
+    const w = $('#pvw'); let first = true;
+    await renderPdfToCanvases(bytes, 1.6, c => { if (first) { w.innerHTML = ''; first = false; } c.className = 'pv-page'; w.appendChild(c); });
+  } catch (e) { $('#pvw').innerHTML = `<div class="empty" style="color:#fff">แสดงตัวอย่างไม่ได้ (${esc(e.message)}) — กดดาวน์โหลดเพื่อเปิดไฟล์</div>`; }
+}
+async function printPdf(bytes, title) {
+  const w = window.open('', '_blank');
+  if (!w) { toast('เบราว์เซอร์บล็อกหน้าต่างพิมพ์ กรุณาอนุญาต Pop-up', 'err'); return; }
+  w.document.write(`<html><head><title>${esc(title || 'พิมพ์')}</title><style>@page{size:A4;margin:0}body{margin:0}img{width:210mm;height:297mm;display:block;page-break-after:always}</style></head><body><p style="font-family:sans-serif;padding:20px">กำลังเตรียมเอกสาร...</p></body></html>`);
+  try {
+    const cs = await renderPdfToCanvases(bytes, 2.5);
+    w.document.body.innerHTML = cs.map(c => `<img src="${c.toDataURL('image/jpeg', 0.95)}">`).join('');
+    setTimeout(() => w.print(), 500);
+  } catch (e) { w.close(); fail(e); }
+}
+async function saveBytesToDrive(bytes, filename) {
+  busy(true, 'กำลังอัปโหลดไปยัง Google Drive...');
+  try {
+    const f = await api('savePdf', { base64: bytesToB64(bytes), name: filename });
+    busy(false); toast('บันทึกลง Drive แล้ว: ' + f.name);
+    const box = $('#driveRes'); if (box) box.innerHTML = `<div class="note"><span class="ms">check_circle</span><div>บันทึกแล้ว: <a href="${f.url}" target="_blank">${esc(f.name)}</a></div></div>`;
+    else window.open(f.url, '_blank');
+  } catch (e) { fail(e); }
+}
+function showPdfReady(bytes, filename, nPages, title) {
+  openModal({ title: 'ไฟล์ PDF พร้อมแล้ว',
+    body: `<div class="kpi"><div class="ic tone-peach"><span class="ms">picture_as_pdf</span></div><div><b>${esc(filename)}</b><div class="small muted">${nPages ? nPages + ' หน้า • ' : ''}ขนาด A4</div></div></div><div id="driveRes" class="mt"></div>`,
+    foot: `<button class="btn" id="rdPv"><span class="ms">visibility</span>ดูตัวอย่าง</button><button class="btn" id="rdDrive"><span class="ms">add_to_drive</span>บันทึกลง Google Drive</button><button class="btn primary" id="rdDl"><span class="ms">download</span>ดาวน์โหลด PDF</button>` });
+  $('#rdDl').onclick = () => downloadBytes(bytes, filename);
+  $('#rdDrive').onclick = () => saveBytesToDrive(bytes, filename);
+  $('#rdPv').onclick = () => previewPdf(bytes, title || filename, filename);
+}
+</script>

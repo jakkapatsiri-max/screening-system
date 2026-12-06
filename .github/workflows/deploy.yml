@@ -1,0 +1,29 @@
+# ส่งโค้ดขึ้น Google Apps Script อัตโนมัติเมื่อ push เข้า branch main
+# ต้องตั้ง Secrets ใน GitHub: CLASPRC_JSON (เนื้อหาไฟล์ ~/.clasprc.json) และ SCRIPT_ID
+# ถ้าต้องการอัปเดต Web App เดิมด้วย ให้ตั้ง DEPLOYMENT_ID เพิ่ม
+name: Deploy to Google Apps Script
+on:
+  push:
+    branches: [main]
+    paths: ['src/**']
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      DEPLOYMENT_ID: ${{ secrets.DEPLOYMENT_ID }}
+    if: ${{ vars.ENABLE_DEPLOY == 'true' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install -g @google/clasp@2.4.2
+      - name: Write clasp credentials
+        run: |
+          echo '${{ secrets.CLASPRC_JSON }}' > ~/.clasprc.json
+          echo '{"scriptId":"${{ secrets.SCRIPT_ID }}","rootDir":"src"}' > .clasp.json
+      - run: clasp push --force
+      - name: Update existing Web App deployment
+        if: ${{ env.DEPLOYMENT_ID != '' }}
+        run: clasp deploy --deploymentId "$DEPLOYMENT_ID" --description "GitHub ${{ github.sha }}"

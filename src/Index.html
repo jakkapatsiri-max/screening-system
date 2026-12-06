@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ระบบคัดกรองบุคคลที่มีความบกพร่อง</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Sarabun:wght@400;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,300..600,0..1,0&display=block" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@pdf-lib/fontkit@1.1.1/dist/fontkit.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <?!= include('Styles'); ?>
+</head>
+<body>
+  <header id="topnav">
+    <div class="nav-inner">
+      <div class="brand">
+        <div class="brand-logo" id="brandLogo"><span class="ms">diversity_3</span></div>
+        <div>
+          <div class="brand-title">ระบบคัดกรอง</div>
+          <div class="brand-sub" id="brandSchool">โรงเรียนองค์การอุตสาหกรรมป่าไม้ 2</div>
+        </div>
+      </div>
+      <nav id="nav">
+        <a data-view="dashboard"><span class="ms">space_dashboard</span><span>แดชบอร์ด</span></a>
+        <a data-view="screen"><span class="ms">edit_note</span><span>บันทึกการคัดกรอง</span></a>
+        <a data-view="history"><span class="ms">history</span><span>ย้อนหลัง</span></a>
+        <a data-view="report"><span class="ms">monitoring</span><span>รายงาน</span></a>
+        <a data-view="students"><span class="ms">groups</span><span>นักเรียน</span></a>
+        <a data-view="screeners"><span class="ms">workspace_premium</span><span>ผู้คัดกรอง</span></a>
+        <a data-view="settings"><span class="ms">settings</span><span>ตั้งค่า</span></a>
+      </nav>
+      <div class="top-actions">
+        <label class="year-pill"><span class="ms">calendar_month</span> ปีการศึกษา <select id="yearSel"></select></label>
+        <button class="icon-btn" id="themeBtn" title="สลับโหมดสว่าง/มืด"><span class="ms">dark_mode</span></button>
+        <div class="palette-wrap">
+          <button class="icon-btn" id="paletteBtn" title="เลือกโทนสี"><span class="ms">palette</span></button>
+          <div class="palette-pop" id="palettePop"></div>
+        </div>
+        <button class="icon-btn only-mobile" id="menuBtn"><span class="ms">menu</span></button>
+      </div>
+    </div>
+  </header>
+  <div id="backdrop"></div>
+
+  <main id="main">
+    <section id="pagehead">
+      <div class="ph-text">
+        <span class="eyebrow"><i></i><span id="eyebrow">ปีการศึกษา</span></span>
+        <h1 id="pageTitle">แดชบอร์ด</h1>
+        <div class="crumb" id="pageSub"></div>
+      </div>
+      <div id="pageActions" class="row"></div>
+    </section>
+    <section id="view"><div class="loading-full"><div class="spinner"></div><div>กำลังโหลดข้อมูล...</div></div></section>
+  </main>
+  <footer class="site-foot">
+    <span>ระบบคัดกรองบุคคลที่มีความบกพร่อง • <span id="footSchool"></span></span>
+    <span class="spacer"></span>
+    <a id="sheetLink" target="_blank"><span class="ms">table_view</span>เปิด Google Sheet ฐานข้อมูล</a>
+  </footer>
+
+  <div id="modal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-head"><h3 id="modalTitle"></h3><button class="icon-btn" data-close><span class="ms">close</span></button></div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-foot" id="modalFoot"></div>
+    </div>
+  </div>
+  <div id="busy" class="busy hidden"><div class="busy-card"><div class="spinner"></div><div id="busyText">กำลังดำเนินการ...</div><div class="bar"><i id="busyBar"></i></div></div></div>
+  <div id="toasts"></div>
+  <div id="pdfStage" aria-hidden="true"></div>
+
+  <?!= include('FormDefs'); ?>
+  <?!= include('TplPdf'); ?>
+  <?!= include('Docs'); ?>
+  <?!= include('App'); ?>
+</body>
+</html>

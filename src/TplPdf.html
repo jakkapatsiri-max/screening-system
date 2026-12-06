@@ -1,0 +1,177 @@
+<script>
+
+const TPL_MAP = {
+  LD_P: {
+    fields: {
+      round: [0, 521.6, 560.0, 759.2], name: [0, 282.9, 469.5, 690.4], birth: [0, 166.6, 311.9, 669.6],
+      ageY: [0, 332.5, 397.5, 669.6], ageM: [0, 410.9, 465.5, 669.6], level: [0, 136.0, 271.0, 648.8], evalDate: [0, 377.3, 483.9, 648.8],
+      comment1: [3, 99.2, 524.5, 388.1], comment2: [3, 99.2, 524.5, 367.3],
+      s1Cert: [3, 328.0, 416.3, 346.5], s1Name: [3, 109.1, 244.3, 325.7], s2Cert: [3, 328.0, 416.3, 304.9], s2Name: [3, 105.7, 240.5, 284.1],
+      parent: [3, 263.4, 455.5, 242.3], student: [3, 247.4, 434.0, 224.3], student2: [3, 417.9, 522.0, 206.1], parentSign: [3, 288.7, 423.7, 107.8]
+    },
+    marks: {
+      part1Y: ['wd', 0, 106.4, 120.7, 137.5], part1N: ['wd', 0, 243.3, 257.5, 137.5],
+      found: ['wd', 3, 135.2, 149.5, 460.5], notFound: ['wd', 3, 135.2, 149.5, 435.1],
+      read: ['o26', 3, 243.3, 255.9, 460.5], write: ['o26', 3, 315.3, 327.9, 460.5], math: ['o26', 3, 400.3, 413.0, 460.5],
+      consentY: ['w2', 3, 99.2, 110.4, 206.1], consentN: ['w2', 3, 152.1, 163.2, 206.1],
+      willY: ['w2', 3, 384.5, 395.7, 170.3], willN: ['w2', 3, 431.9, 443.1, 170.3]
+    },
+    rows: [[0, 376.2, 448.5, 499.0], [0, 320.1, 448.5, 499.0], [0, 253.7, 448.5, 499.0], [1, 630.2, 474.9, 517.5], [1, 608.9, 474.9, 517.5], [1, 587.6, 474.9, 517.5], [1, 566.2, 474.9, 517.5], [1, 544.9, 474.9, 517.5], [1, 523.6, 474.9, 517.5], [1, 502.3, 474.9, 517.5], [1, 481.0, 474.9, 517.5], [1, 459.7, 474.9, 517.5], [1, 438.5, 474.9, 517.5], [1, 391.9, 474.9, 517.5], [1, 370.6, 474.9, 517.5], [1, 349.3, 474.9, 517.5], [1, 328.0, 474.9, 517.5], [1, 306.7, 474.9, 517.5], [1, 285.4, 474.9, 517.5], [1, 264.1, 474.9, 517.5], [1, 242.8, 474.9, 517.5], [1, 211.0, 474.9, 517.5], [1, 179.5, 474.9, 517.5], [2, 668.0, 474.9, 517.4], [2, 646.7, 474.9, 517.4], [2, 625.4, 474.9, 517.4], [2, 602.3, 474.9, 517.4], [2, 579.1, 474.9, 517.4], [2, 557.8, 474.9, 517.4], [2, 536.4, 474.9, 517.4], [2, 515.1, 474.9, 517.4], [2, 493.8, 474.9, 517.4], [2, 472.5, 474.9, 517.4], [2, 430.0, 474.9, 517.4], [2, 408.7, 474.9, 517.4], [2, 377.0, 474.9, 517.4], [2, 345.3, 474.9, 517.4], [2, 324.0, 474.9, 517.4], [2, 302.7, 474.9, 517.4], [2, 281.4, 474.9, 517.4], [2, 260.1, 474.9, 517.4], [2, 238.8, 474.9, 517.4], [2, 207.2, 474.9, 517.4]]
+  },
+  LD_S: {
+    fields: {
+      round: [0, 510.6, 549.0, 710.4], name: [0, 282.9, 456.7, 710.6], birth: [0, 166.6, 317.1, 689.8],
+      ageY: [0, 337.7, 402.7, 689.8], ageM: [0, 416.1, 470.7, 689.8], level: [0, 136.0, 252.8, 668.9], evalDate: [0, 359.1, 465.7, 668.9],
+      comment1: [3, 99.2, 524.5, 540.9], comment2: [3, 99.2, 524.5, 520.1],
+      s1Cert: [3, 328.0, 416.3, 499.3], s1Name: [3, 105.7, 240.5, 478.5], s2Cert: [3, 328.0, 416.3, 457.7], s2Name: [3, 109.1, 244.1, 436.9],
+      parent: [3, 263.4, 455.2, 395.1], student: [3, 247.4, 410.6, 377.1], student2: [3, 414.5, 477.5, 359.1], parentSign: [3, 237.1, 371.9, 260.7]
+    },
+    marks: {
+      part1Y: ['wd', 0, 106.4, 120.7, 165.9], part1N: ['wd', 0, 243.3, 257.5, 165.9],
+      found: ['wd', 3, 135.2, 149.5, 624.4], notFound: ['wd', 3, 135.2, 149.5, 603.2],
+      read: ['o16', 3, 243.3, 251.0, 624.4], write: ['o16', 3, 313.9, 321.7, 624.4], math: ['o16', 3, 388.5, 396.3, 624.4],
+      consentY: ['w2', 3, 99.2, 110.4, 359.1], consentN: ['w2', 3, 148.7, 159.8, 359.1],
+      willY: ['w2', 3, 381.1, 392.3, 323.1], willN: ['w2', 3, 424.9, 436.1, 323.1]
+    },
+    rows: [[0, 428.6, 445.6, 508.7], [0, 372.5, 445.6, 508.7], [0, 306.1, 445.6, 508.7], [1, 647.0, 450.1, 508.7], [1, 625.7, 450.1, 508.7], [1, 604.4, 450.1, 508.7], [1, 583.2, 450.1, 508.7], [1, 561.8, 450.1, 508.7], [1, 540.5, 450.1, 508.7], [1, 519.2, 450.1, 508.7], [1, 497.9, 450.1, 508.7], [1, 476.6, 450.1, 508.7], [1, 455.3, 450.1, 508.7], [1, 408.7, 450.1, 508.7], [1, 387.4, 450.1, 508.7], [1, 366.1, 450.1, 508.7], [1, 344.8, 450.1, 508.7], [1, 323.5, 450.1, 508.7], [1, 302.3, 450.1, 508.7], [1, 281.0, 450.1, 508.7], [1, 259.7, 450.1, 508.7], [1, 238.4, 450.1, 508.7], [1, 217.1, 450.1, 508.7], [1, 174.5, 450.1, 508.7], [1, 153.2, 450.1, 508.7], [1, 131.9, 450.1, 508.7], [1, 100.2, 450.1, 508.7], [2, 689.3, 451.1, 508.7], [2, 668.0, 451.1, 508.7], [2, 636.3, 451.1, 508.7], [2, 604.6, 451.1, 508.7], [2, 583.4, 451.1, 508.7], [2, 562.0, 451.1, 508.7], [2, 509.0, 451.1, 508.7], [2, 477.3, 451.1, 508.7], [2, 456.0, 451.1, 508.7], [2, 427.0, 451.1, 508.7], [2, 398.1, 451.1, 508.7], [2, 376.8, 451.1, 508.7], [2, 355.5, 451.1, 508.7], [2, 334.2, 451.1, 508.7], [2, 312.9, 451.1, 508.7], [2, 291.7, 451.1, 508.7]]
+  },
+  ID: {
+    fields: {
+      round: [0, 486.5, 525.1, 754.2], name: [0, 255.7, 501.0, 686.4], birth: [0, 139.3, 310.5, 668.3],
+      ageY: [0, 352.0, 416.6, 668.3], ageM: [0, 430.6, 484.7, 668.3], level: [0, 108.7, 286.8, 650.1], evalDate: [0, 394.0, 499.9, 650.1],
+      comment1: [1, 72.0, 522.5, 290.2], comment2: [1, 72.0, 470.3, 272.1],
+      s1Cert: [1, 344.7, 432.4, 235.9], s1Name: [1, 140.8, 275.0, 217.8], s2Cert: [1, 344.7, 432.4, 199.8], s2Name: [1, 140.8, 275.0, 181.7],
+      parent: [2, 240.0, 468.0, 738.6], student: [2, 205.0, 547.0, 718.6], student2: [2, 392.0, 548.0, 699.6], parentSign: [2, 344.0, 473.0, 573.6]
+    },
+    marks: {
+      found: ['wd', 1, 108.0, 122.2, 338.4], notFound: ['wd', 1, 288.1, 302.3, 338.4],
+      consentY: ['c', 2, 79.4, 706.2], consentN: ['c', 2, 132.5, 706.2],
+      willY: ['c', 2, 419.6, 668.4], willN: ['c', 2, 473.8, 668.4]
+    },
+    rows: [[0, 430.6, 424.0, 487.0], [0, 411.9, 424.0, 487.0], [0, 365.7, 424.0, 487.0], [0, 338.1, 424.0, 487.0], [0, 300.9, 424.0, 487.0], [0, 282.3, 424.0, 487.0], [0, 245.2, 424.0, 487.0], [0, 226.6, 424.0, 487.0], [0, 180.1, 424.0, 487.0], [0, 152.1, 424.0, 487.0], [0, 114.9, 424.0, 487.0], [0, 96.3, 424.0, 487.0], [1, 714.1, 424.0, 487.0], [1, 695.5, 424.0, 487.0], [1, 658.3, 424.0, 487.0], [1, 639.7, 424.0, 487.0], [1, 602.7, 424.0, 487.0], [1, 584.1, 424.0, 487.0], [1, 537.8, 424.0, 487.0], [1, 510.2, 424.0, 487.0]]
+  },
+  AU: {
+    fields: {
+      round: [0, 514.5, 552.9, 785.5], name: [0, 255.7, 543.5, 716.4], birth: [0, 139.5, 313.2, 698.4],
+      ageY: [0, 337.3, 407.0, 698.4], ageM: [0, 420.6, 521.9, 698.4], level: [0, 109.0, 305.5, 680.4], evalDate: [0, 402.4, 546.7, 680.4],
+      comment1: [1, 72.0, 551.3, 394.4], comment2: [1, 72.0, 551.7, 376.4],
+      s1Cert: [1, 355.9, 443.7, 344.7], s1Name: [1, 154.6, 281.3, 326.5], s2Cert: [1, 355.9, 443.7, 308.5], s2Name: [1, 154.6, 281.3, 290.5],
+      parent: [1, 236.5, 464.3, 230.2], student: [1, 200.0, 542.1, 212.0], student2: [1, 387.5, 545.0, 194.0], parentSign: [1, 341.4, 468.2, 67.5]
+    },
+    marks: {
+      found: ['wd', 1, 111.4, 125.7, 436.7], notFound: ['wd', 1, 288.1, 302.4, 436.7],
+      consentY: ['w2', 1, 72.0, 83.3, 194.0], consentN: ['w2', 1, 124.8, 136.1, 194.0],
+      willY: ['w2', 1, 410.1, 421.3, 157.7], willN: ['w2', 1, 464.6, 475.8, 157.7]
+    },
+    rows: [[0, 429.1, 440.9, 503.9], [0, 383.4, 440.9, 503.9], [0, 337.7, 440.9, 503.9], [0, 310.1, 440.9, 503.9], [0, 282.4, 440.9, 503.9], [0, 227.2, 440.9, 503.9], [0, 199.6, 440.9, 503.9], [0, 181.0, 440.9, 503.9], [0, 162.4, 440.9, 503.9], [0, 143.8, 440.9, 503.9], [0, 125.2, 440.9, 503.9], [0, 106.6, 440.9, 503.9], [1, 734.3, 440.9, 503.9], [1, 706.7, 440.9, 503.9], [1, 679.1, 440.9, 503.9], [1, 651.4, 440.9, 503.9], [1, 614.7, 440.9, 503.9], [1, 575.1, 440.9, 503.9]]
+  }
+};
+
+function markCenter(m) {
+  const [t, p, a, b, c] = m;
+  if (t === 'c') return [p, a, b];
+  if (t === 'wd') return [p, a + (b - a) * 0.40, c + 4.2];
+  if (t === 'w2') return [p, a + (b - a) * 0.50, c + 4.6];
+  if (t === 'o26') return [p, (a + b) / 2, c + 6.2];
+  if (t === 'o16') return [p, (a + b) / 2, c + 3.9];
+  return [p, (a + b) / 2, c];
+}
+
+function answerList(type, ans) {
+  const f = FORMS[type], out = [];
+  if (f.part1) ans.p1.forEach(v => out.push(v));
+  f.domains.forEach(d => ans.d[d.key].forEach(v => out.push(v)));
+  return out;
+}
+
+async function buildScreeningPdf(records, deps) {
+  const { PDFDocument, rgb } = deps.PDFLib;
+  const out = await PDFDocument.create();
+  out.registerFontkit(deps.fontkit);
+  const font = await out.embedFont(deps.font, { subset: true });
+  const ink = deps.ink === 'blue' ? rgb(0.03, 0.12, 0.45) : rgb(0, 0, 0);
+  const markStyle = deps.checkMark || '✓';
+  out.setTitle('แบบคัดกรอง'); out.setCreator('ระบบคัดกรอง ' + (deps.school || ''));
+
+  for (const r of records) {
+    const type = r.formType, M = TPL_MAP[type];
+    const src = await PDFDocument.load(deps.templates[type]);
+    const pages = await out.copyPages(src, src.getPageIndices());
+    pages.forEach(p => out.addPage(p));
+    const ans = normalizeAnswers(type, r.answers);
+
+    const text = (key, val, opt) => {
+      opt = opt || {};
+      const f = M.fields[key]; if (!f || val == null || val === '') return;
+      const [pi, x0, x1, base] = f;
+      const s = String(val);
+      let size = opt.size || 16;
+      const maxW = (x1 - x0) - 4;
+      while (size > 8 && font.widthOfTextAtSize(s, size) > maxW) size -= 0.5;
+      const w = font.widthOfTextAtSize(s, size);
+      const x = opt.left ? x0 + 6 : x0 + Math.max(2, (x1 - x0 - w) / 2);
+      pages[pi].drawText(s, { x, y: base + 2.6, size, font, color: ink });
+    };
+    const tick = (pi, cx, cy, sz) => {
+      sz = sz || 1;
+      const pg = pages[pi];
+      if (markStyle === '/') {
+        pg.drawLine({ start: { x: cx - 3 * sz, y: cy - 5 * sz }, end: { x: cx + 3 * sz, y: cy + 5 * sz }, thickness: 1.3, color: ink });
+      } else {
+        pg.drawLine({ start: { x: cx - 4.2 * sz, y: cy + 0.2 * sz }, end: { x: cx - 1.2 * sz, y: cy - 3.6 * sz }, thickness: 1.4 * sz, color: ink });
+        pg.drawLine({ start: { x: cx - 1.4 * sz, y: cy - 3.6 * sz }, end: { x: cx + 4.8 * sz, y: cy + 4.8 * sz }, thickness: 1.4 * sz, color: ink });
+      }
+    };
+    const markKey = key => { const m = M.marks[key]; if (!m) return; const [pi, cx, cy] = markCenter(m); tick(pi, cx, cy, 0.95); };
+
+    const stu = `${r.prefix || ''}${r.firstName || ''} ${r.lastName || ''}`.trim();
+    text('round', thNum(r.round));
+    text('name', stu);
+    text('birth', thNum(thaiDate(r.birthDate)));
+    let ay = r.ageY, am = r.ageM;
+    const ca = calcAge(r.birthDate, r.evalDate);
+    if (r.birthDate && r.evalDate && ca.y !== '') { ay = ca.y; am = ca.m; }
+    text('ageY', thNum(ay)); text('ageM', thNum(am));
+    text('level', r.level ? thNum(r.level + (r.room ? '/' + r.room : '')) : '');
+    text('evalDate', thNum(thaiDate(r.evalDate)));
+
+    answerList(type, ans).forEach((v, i) => {
+      const row = M.rows[i]; if (!row || (v !== 'Y' && v !== 'N')) return;
+      const [pi, cy, yx, nx] = row;
+      tick(pi, v === 'Y' ? yx : nx, cy, 1.15);
+    });
+
+    if (M.marks.part1Y) { if (r.part1Found === 'Y') markKey('part1Y'); else if (r.part1Found === 'N') markKey('part1N'); }
+    if (r.result === 'พบ') markKey('found'); else if (r.result === 'ไม่พบ') markKey('notFound');
+    if (r.result === 'พบ') { if (r.readFound === 'Y') markKey('read'); if (r.writeFound === 'Y') markKey('write'); if (r.mathFound === 'Y') markKey('math'); }
+
+    const lines = splitToWidth(String(r.comment || '').replace(/\s+/g, ' ').trim(), font, 15, (M.fields.comment1[2] - M.fields.comment1[1]) - 14);
+    if (lines[0]) text('comment1', lines[0], { left: true, size: 15 });
+    if (lines.length > 1) text('comment2', lines.slice(1).join(' '), { left: true, size: 15 });
+
+    text('s1Name', r.s1Name); text('s1Cert', thNum(r.s1Cert));
+    text('s2Name', r.s2Name); text('s2Cert', thNum(r.s2Cert));
+
+    text('parent', r.parentName);
+    if (r.parentName || r.consent) { text('student', stu); text('student2', stu); }
+    if (r.consent === 'Y') markKey('consentY'); else if (r.consent === 'N') markKey('consentN');
+    if (r.willing === 'Y') markKey('willY'); else if (r.willing === 'N') markKey('willN');
+    text('parentSign', r.parentName);
+  }
+  return await out.save();
+}
+
+function splitToWidth(s, font, size, maxW) {
+  if (!s) return [];
+  let words;
+  try { words = [...new Intl.Segmenter('th', { granularity: 'word' }).segment(s)].map(x => x.segment); }
+  catch (e) { words = s.split(/(\s+)/); }
+  const lines = []; let cur = '';
+  words.forEach(w => {
+    if (font.widthOfTextAtSize(cur + w, size) > maxW && cur) { lines.push(cur.trim()); cur = w.trimStart(); }
+    else cur += w;
+  });
+  if (cur.trim()) lines.push(cur.trim());
+  return lines;
+}
+</script>
